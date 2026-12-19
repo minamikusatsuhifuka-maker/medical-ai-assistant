@@ -1324,7 +1324,7 @@ const smnRestoringRef=useRef(false);
 const smnTextRef=useRef("");
 useEffect(()=>{smnTextRef.current=smnTranscript},[smnTranscript]);
 const[audioSave,setAudioSave]=useState(false),[audioChunks,setAudioChunks]=useState([]),[savedMsg,setSavedMsg]=useState("");
-const[audioSaveNote,setAudioSaveNote]=useState(null);// 音声保存の成否表示（無言失敗の可視化）
+const[audioSaveNote,setAudioSaveNote]=useState(null);const[nextWhileRecNote,setNextWhileRecNote]=useState(false);const nextWhileRecTimer=useRef(null);// 音声保存の成否表示（無言失敗の可視化）
 const[audioList,setAudioList]=useState([]),[audioListLoading,setAudioListLoading]=useState(false),[audioSignedUrls,setAudioSignedUrls]=useState({}),[audioListMsg,setAudioListMsg]=useState("");
 const[selectedAudios,setSelectedAudios]=useState(new Set()),[audioDeleting,setAudioDeleting]=useState(false);
 const[mp3Converting,setMp3Converting]=useState({}); // {[path]: "loading"|"converting"|"done"|null}
@@ -4613,6 +4613,9 @@ const undo=()=>{if(!undoRef.current)return;const u=undoRef.current;bumpExamGen()
 // PiPボタン更新の外側ラッパー：本体は openPip 内で定義され pipBtnUpdateRef に登録される
 const pipBtnUpdate=()=>{try{pipBtnUpdateRef.current&&pipBtnUpdateRef.current()}catch(e){console.warn("pipBtnUpdate error:",e)}};
 const clr=async()=>{
+// 録音を続けたまま「次へ」: 切り替えをまたいだチャンクは取り違え防止で捨てるので、次の患者の最初の約10秒が入らない。
+// 黙って欠けないよう短く知らせ、回数を数えるため利用ログに残す（本文なし）（past-records-decision §2）
+try{if(rsRef.current==="recording"){setNextWhileRecNote(true);if(nextWhileRecTimer.current)clearTimeout(nextWhileRecTimer.current);nextWhileRecTimer.current=setTimeout(()=>setNextWhileRecNote(false),6000);fetch("/api/log-usage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({route:"/client/exam-next",model:"none",context:"exam-next-while-recording",request_meta:{room:rid}})}).catch(()=>{})}}catch{}
 bumpExamGen();
 // 音声保存ONで録音が続いている場合: 確認ダイアログで通行止めにせず、録音を止めてバックグラウンド保存に回してから必ず先へ進む。
 // （confirm がブロックされる環境で「次へ」が永久に進めなくなる事故を構造的に防ぐ。ガードは警告であって通行止めにしない）
@@ -8100,6 +8103,7 @@ const fn=actions[sc.id];if(fn)fn();
 {/* 💾停止して保存の状態表示（保存ボタンは停止で消えるため、録音エリアに常設表示） */}
 <BtnFb k="examSave"/>
 {audioSaveNote&&<div style={{fontSize:11,fontWeight:700,padding:"3px 10px",borderRadius:8,background:audioSaveNote.t==="err"?"#fef2f2":"#f0fdf4",border:`1px solid ${audioSaveNote.t==="err"?"#fecaca":"#bbf7d0"}`,color:audioSaveNote.t==="err"?"#b91c1c":"#15803d",whiteSpace:"nowrap"}}>{audioSaveNote.m}</div>}
+{nextWhileRecNote&&<div data-next-while-rec-note="1" role="status" style={{fontSize:11,fontWeight:700,padding:"3px 10px",borderRadius:8,background:"#fffbeb",border:"1px solid #fde68a",color:"#b45309",whiteSpace:"nowrap"}}>録音を続けたまま切り替えました。最初の約10秒は記録されません</div>}
 </div>
 <div style={{display:"flex",gap:mob?4:8,marginBottom:14,flexWrap:mob?"wrap":"nowrap"}}>
 <button onClick={()=>sum()} disabled={ld||sumRunning||!inp.trim()} title="AIで要約する" onMouseEnter={e=>showTip(e,"AIで要約する")} onMouseLeave={hideTip} style={{flex:1,padding:"4px 16px",borderRadius:10,border:"none",background:ld?"rgba(160,220,100,0.2)":"linear-gradient(135deg, rgba(140,210,80,0.8), rgba(180,230,100,0.75), rgba(200,240,120,0.7))",color:"#1a3a10",fontSize:11,fontWeight:700,fontFamily:"inherit",cursor:"pointer",opacity:!inp.trim()?0.4:1,boxShadow:!ld&&inp.trim()?"0 4px 15px rgba(61,90,30,.3), 0 2px 4px rgba(0,0,0,.1)":"none",transition:"all 0.2s",minWidth:60,whiteSpace:"nowrap",height:mob?44:undefined}}>{ld?"⏳ 処理中...":"⚡ 要約"}</button><BtnFb k="sum"/>

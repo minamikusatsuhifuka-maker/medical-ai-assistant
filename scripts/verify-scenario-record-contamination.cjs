@@ -21,13 +21,14 @@ async function setup(browser, { delayOf }) {
   const inserts = [];
   const drops = [];
   const sums = [];
+  const nextRec = [];
   await ctx.route(/\/rest\/v1\//, (r) => {
     const m = r.request().method();
     if (m === "POST" && /\/records/.test(r.request().url())) { try { inserts.push(JSON.parse(r.request().postData() || "{}")); } catch { inserts.push({}); } }
     return m === "GET" ? r.fulfill({ status: 200, contentType: "application/json", body: "[]" }) : m === "HEAD" ? r.fulfill({ status: 200, headers: { "content-range": "*/0" }, body: "" }) : r.fulfill({ status: 201, contentType: "application/json", body: '{"id":"verify-x"}' });
   });
   await ctx.route(/\/storage\/v1\//, (r) => r.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
-  await ctx.route("**/api/log-usage", (r) => { try { const b = JSON.parse(r.request().postData() || "{}"); if (b.context === "stale-record-drop") drops.push(b.request_meta); } catch {} r.fulfill({ status: 200, body: "{}" }); });
+  await ctx.route("**/api/log-usage", (r) => { try { const b = JSON.parse(r.request().postData() || "{}"); if (b.context === "stale-record-drop") drops.push(b.request_meta); if (b.context === "exam-next-while-recording") nextRec.push(b.request_meta); } catch {} r.fulfill({ status: 200, body: "{}" }); });
   await ctx.route("**/api/extract-*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
   await ctx.route("**/api/summarize", async (r) => {
     let body = {}; try { body = JSON.parse(r.request().postData() || "{}"); } catch {}
@@ -51,7 +52,7 @@ async function setup(browser, { delayOf }) {
   const rec = page.locator('button[title="録音開始 / 停止"]').first();
   const startRec = async () => { for (let i = 0; i < 10; i++) { await rec.click(); await page.waitForTimeout(1500); if (await page.getByText(/録音中/).count()) return; } throw new Error("録音が始まらない"); };
   const next = () => page.getByRole("button", { name: /次へ/ }).first().click();
-  return { ctx, page, ta, rec, startRec, next, inserts, drops, sums, pageErrors, nT: () => nT };
+  return { ctx, page, ta, rec, startRec, next, inserts, drops, sums, nextRec, pageErrors, nT: () => nT };
 }
 
 (async () => {
@@ -68,6 +69,7 @@ async function setup(browser, { delayOf }) {
     await t.page.getByRole("button", { name: "⚡ 要約" }).click();
     await t.page.waitForTimeout(1500); // 最終チャンクを送り、要約（4 秒）が走っている間に
     await t.next();
+    assert((await t.page.locator("[data-next-while-rec-note]").count()) === 0 && t.nextRec.length === 0, "⚡要約で録音を止めてからの「次へ」では「録音を続けたまま」の表示は出ない");
     await t.page.waitForTimeout(12000);
     const v = await t.ta.inputValue();
     const out = await t.page.evaluate(() => [...document.querySelectorAll("textarea")].map((x) => x.value).join("|"));
@@ -93,6 +95,13 @@ async function setup(browser, { delayOf }) {
     for (let i = 0; i < 300 && t.nT() < 2; i++) await t.page.waitForTimeout(100);
     await t.page.waitForTimeout(800);
     await t.next(); // 1 本目は前の記録として保存される。2 本目の応答はこのあと届く
+    const note = t.page.locator("[data-next-while-rec-note]");
+    await note.waitFor({ timeout: 3000 });
+    assert((await note.innerText()).includes("録音を続けたまま切り替えました。最初の約10秒は記録されません"), "録音したまま「次へ」→ 短い表示が出る（past-records-decision §2）");
+    await t.page.waitForTimeout(500);
+    assert(t.nextRec.length === 1, "回数を数えるため利用ログに 1 回残す（本文なし）");
+    await t.page.waitForTimeout(6500);
+    assert((await note.count()) === 0, "表示は数秒で消える");
     for (let i = 0; i < 400 && t.nT() < 4; i++) await t.page.waitForTimeout(100);
     await t.page.waitForTimeout(3000);
     const v = await t.ta.inputValue();
