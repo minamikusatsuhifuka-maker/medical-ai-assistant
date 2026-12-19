@@ -7,16 +7,18 @@
 //   - 行（チャンク）ごと消すことはしない
 //   - 記録はパターン番号と文字数のみ（本文・登録語そのものは返さない）
 //   - 例外時の fail-open は呼び出し側（page.js）が担う
-import { splitSentences, matchVideoPhrase } from "./transcript-filter.js";
+import { splitSentences, matchVideoPhrase, MEDIA } from "./transcript-filter.js";
 
 export const BUILTIN_NOISE_RULES = [
-  ["N1", /次の映像でお会いしましょう/],
+  ["N1", new RegExp(`次(?:の|回の)?${MEDIA}(?:で|でも)(?:また)?お会いしましょう`, "i")], // 2026-12-19: 映像だけ→系統（動画・ビデオ・video）
   ["N2", /ご視聴ありがとう/],
   ["N3", /チャンネル登録/],
   ["N4", /高評価.*チャンネル/],
   ["N5", /subscribe/i],
   ["N6", /see you next time/i],
   ["N7", /次回もよろしく.*チャンネル/],
+  // 2026-12-19: N2（ご視聴ありがとう）の英語の組が無かった（Avalon・Gemini の書き起こしはサーバーのフィルターを通らない）
+  ["N8", /(?:thank you|thanks)(?: so much| very much| a lot)? for watching/i],
 ];
 const ONLY_PUNCT = /^[\s、。，．,.！!？?…・ー〜~「」『』（）()]*$/;
 

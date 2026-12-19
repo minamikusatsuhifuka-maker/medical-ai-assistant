@@ -9,11 +9,12 @@ const eq = (got, want, msg) => {
 };
 const f = (t, reg = []) => filterNoiseCore(t, reg).text;
 
-console.log("── 組み込み7件: その語を含む文だけ消す（行ごと消さない）");
-eq(BUILTIN_NOISE_RULES.length, 7, "組み込みは7件");
+console.log("── 組み込み8件: その語を含む文だけ消す（行ごと消さない）");
+eq(BUILTIN_NOISE_RULES.length, 8, "組み込みは8件");
 const samples = {
   N1: "次の映像でお会いしましょう。", N2: "ご視聴ありがとうございました。", N3: "チャンネル登録お願いします。", N4: "高評価とチャンネルをよろしく。",
   N5: "Please subscribe!", N6: "See you next time!", N7: "次回もよろしくお願いします、チャンネルも。",
+  N8: "Thank you so much for watching!",
 };
 for (const [id, re] of BUILTIN_NOISE_RULES) {
   const s = samples[id];
@@ -22,6 +23,11 @@ for (const [id, re] of BUILTIN_NOISE_RULES) {
 }
 eq(f("ご視聴ありがとうございました。"), "", "組み込みに当たる文しかない行は空");
 eq(f("次回もよろしくお願いします。"), "次回もよろしくお願いします。", "N7 はチャンネルを含まなければ当たらない（診察の挨拶は残る）");
+
+console.log("── 表記ゆれの系統（2026-12-19 record-contamination-fix §3）");
+for (const m of ["映像", "動画", "ビデオ", "video"]) eq(f(`次の${m}でお会いしましょう。 かゆみはどうですか。`), "かゆみはどうですか。", `N1 「次の${m}でお会いしましょう」も消える`);
+eq(f("んん うっ\n次のビデオでお会いしましょう。\n私のビデオを見てくれてありがとう。"), "んん うっ", "12/11 に素通りした 2 文が消える");
+for (const s of ["この動画を見てください", "LINE登録してください", "次回の予約を登録しておきます", "見ていただいてありがとうございます"]) eq(f(s), s, `診察の言い回しは残る: ${s}`);
 
 console.log("── 登録語: その語だけを取り除き、文の残りは必ず残す");
 eq(f("えーっと、かゆいんです", ["えーっと"]), "、かゆいんです", "「えーっと」だけ除き、文の残りは残す");
