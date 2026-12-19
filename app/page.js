@@ -1324,7 +1324,7 @@ const smnRestoringRef=useRef(false);
 const smnTextRef=useRef("");
 useEffect(()=>{smnTextRef.current=smnTranscript},[smnTranscript]);
 const[audioSave,setAudioSave]=useState(false),[audioChunks,setAudioChunks]=useState([]),[savedMsg,setSavedMsg]=useState("");
-const[audioSaveNote,setAudioSaveNote]=useState(null);const[nextWhileRecNote,setNextWhileRecNote]=useState(false);const nextWhileRecTimer=useRef(null);// 音声保存の成否表示（無言失敗の可視化）
+const[audioSaveNote,setAudioSaveNote]=useState(null);const[nextWhileRecNote,setNextWhileRecNote]=useState(false);const[examStraddle,setExamStraddle]=useState("");const examStraddleRef=useRef("");const straddleGenRef=useRef(-1);const nextWhileRecTimer=useRef(null);// 音声保存の成否表示（無言失敗の可視化）
 const[audioList,setAudioList]=useState([]),[audioListLoading,setAudioListLoading]=useState(false),[audioSignedUrls,setAudioSignedUrls]=useState({}),[audioListMsg,setAudioListMsg]=useState("");
 const[selectedAudios,setSelectedAudios]=useState(new Set()),[audioDeleting,setAudioDeleting]=useState(false);
 const[mp3Converting,setMp3Converting]=useState({}); // {[path]: "loading"|"converting"|"done"|null}
@@ -1541,7 +1541,10 @@ const examNextWatchdog=useRef(null);
 const examGenRef=useRef(0);const examGenAtRef=useRef(0);const examChunkFromRef=useRef(0);const minGenRef=useRef(0);const smnGenRef=useRef(0);
 // 議事録・セミナーも同じ（リセットで録音を止めると、最後のチャンクはリセットのあとに送られる。録り始めがリセットより前なら捨てる）
 const minGenAtRef=useRef(0);const minChunkFromRef=useRef(0);const smnGenAtRef=useRef(0);const smnChunkFromRef=useRef(0);
-const bumpExamGen=()=>{examGenRef.current++;examGenAtRef.current=Date.now()};
+const bumpExamGen=()=>{examGenRef.current++;examGenAtRef.current=Date.now();examStraddleRef.current="";setExamStraddle("")};
+// またぎの欄（前の診察の終わりが混ざっている可能性）を、保存する書き起こしの先頭に区切って付ける。要約には渡さない（records-approval-and-boundary §2-1）
+const STRADDLE_HEAD="【⚠ 前の診察の終わりが混ざっている可能性があります（要約には含めていません）】";
+const withStraddle=(text,st)=>{try{const x=String(st==null?examStraddleRef.current:st||"").trim();if(!x)return text;return STRADDLE_HEAD+"\n"+x+"\n【ここまで】"+(text?"\n"+text:"")}catch{return text}};
 // 捨てた痕跡（決まりの名前と文字数だけ。本文は残さない）
 const logStaleDrop=(rule,chars,meta)=>{try{fetch("/api/log-usage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({route:"/client/stale-drop",model:"filter",context:"stale-record-drop",request_meta:{rule,chars:chars||0,...(meta||{})}})}).catch(()=>{})}catch{}};
 const btnFbSet=(k,s,msg)=>{if(btnFbTimer.current[k]){clearTimeout(btnFbTimer.current[k]);delete btnFbTimer.current[k]}setBtnFb(p=>({...p,[k]:{s,msg}}));if(s==="ok"){btnFbTimer.current[k]=setTimeout(()=>{delete btnFbTimer.current[k];setBtnFb(p=>{if(!p[k]||p[k].s!=="ok")return p;const n={...p};delete n[k];return n})},2000)}};
@@ -2539,14 +2542,14 @@ const toJSTDate=(dateStr)=>{if(!dateStr)return"";const d=new Date(dateStr);const
 const ct=T.find(t=>t.id===tid)||T[0],cr=R.find(r=>r.id===rid);
 
 // Supabase
-const saveRecordRef=useRef(false);const saveRecord=async(input,output)=>{if(!supabase)return null;if(saveRecordRef.current){console.log("saveRecord: 重複呼び出しをスキップ");return null;}saveRecordRef.current=true;setTimeout(()=>{saveRecordRef.current=false},3000);try{const audioPath=examAudioPathFor(null);const{data}=await supabase.from("records").insert({room:rid,template:tid,ai_model:md,input_text:input,output_text:output,patient_name:pNameRef.current,patient_id:pIdRef.current,audio_path:audioPath}).select("id").single();if(data?.id){setLastRecordId(data.id);lastRecordIdRef.current=data.id;if(audioPath)claimExamAudio(data.id);}lastSavedExamInpRef.current=input||"";if(rid==="r7"){await supabase.from("counseling_records").insert({patient_name:pNameRef.current,patient_id:pIdRef.current,transcription:input,summary:output,room:"r7"})}return data?.id||null}catch(e){console.error("Save error:",e);return null}};
+const saveRecordRef=useRef(false);const saveRecord=async(input,output)=>{if(!supabase)return null;if(saveRecordRef.current){console.log("saveRecord: 重複呼び出しをスキップ");return null;}saveRecordRef.current=true;setTimeout(()=>{saveRecordRef.current=false},3000);try{const audioPath=examAudioPathFor(null);const{data}=await supabase.from("records").insert({room:rid,template:tid,ai_model:md,input_text:withStraddle(input),output_text:output,patient_name:pNameRef.current,patient_id:pIdRef.current,audio_path:audioPath}).select("id").single();if(data?.id){setLastRecordId(data.id);lastRecordIdRef.current=data.id;if(audioPath)claimExamAudio(data.id);}lastSavedExamInpRef.current=input||"";if(rid==="r7"){await supabase.from("counseling_records").insert({patient_name:pNameRef.current,patient_id:pIdRef.current,transcription:input,summary:output,room:"r7"})}return data?.id||null}catch(e){console.error("Save error:",e);return null}};
 // 書き起こしのみ保存（要約未実行）: 「次へ」時の自動救済・💾停止して保存で共用。recordsの既存カラムのみ使用（未定義カラムにinsertしない）
 const EXAM_INPUT_ONLY_MARK="（書き起こしのみ・要約未実行）";
-const saveExamInputOnly=async()=>{
-  if(!supabase||!(iR.current||"").trim())return false;
+const saveExamInputOnly=async(st)=>{
+  if(!supabase||(!(iR.current||"").trim()&&!String(st==null?examStraddleRef.current:st||"").trim()))return false;
   try{
     const audioPath=examAudioPathFor(null);
-    const{data,error}=await supabase.from("records").insert({room:rid,template:tid,ai_model:md,input_text:iR.current,output_text:EXAM_INPUT_ONLY_MARK,patient_name:pNameRef.current,patient_id:pIdRef.current,audio_path:audioPath}).select("id").single();
+    const{data,error}=await supabase.from("records").insert({room:rid,template:tid,ai_model:md,input_text:withStraddle(iR.current||"",st),output_text:EXAM_INPUT_ONLY_MARK,patient_name:pNameRef.current,patient_id:pIdRef.current,audio_path:audioPath}).select("id").single();
     if(error)throw error;
     if(data?.id){setLastRecordId(data.id);lastRecordIdRef.current=data.id;if(audioPath)claimExamAudio(data.id)}
     lastSavedExamInpRef.current=iR.current||"";
@@ -4425,7 +4428,7 @@ useEffect(()=>{if(rs==="recording")examChunkFromRef.current=Date.now()},[rs]);
 const tc=async(b)=>{/* 取り違え防止: このチャンクの録り始めと、送った時点の記録の世代 */const tcAt=Date.now();const tcFrom=examChunkFromRef.current||0;examChunkFromRef.current=tcAt;const tcGen=examGenRef.current;const tcStraddle=examGenAtRef.current>=tcFrom;bumpDiag("rec");noteDiagMR(mR.current,b.size);if(b.size<500)return;
 // 音声保存は mR_save 側で連続録音中（tcは書き起こし専用）
 // 音声レベルが低すぎる場合は書き起こしAPI送信のみスキップ
-if(!disableSilenceSkipRef.current&&Date.now()-lvLastUpdateRef.current<5000&&lvRef.current<1){return;}bumpDiag("lv");if(await isSilentChunk(b)){return}bumpDiag("sil");sPC(p=>p+1);sSt("🔄 書き起こし中...");try{const f=new FormData();f.append("audio",b,"audio.webm");const endpoint=(asrEngine==="avalon"&&!isIOSDevice)?"/api/transcribe-avalon":asrEngine==="qwen"?"/api/transcribe-qwen":asrEngine==="gemini"?"/api/transcribe-gemini":"/api/transcribe";bumpDiag("sent");const r=await fetch(endpoint,{method:"POST",body:f});if(r.ok)bumpDiag("ok");else{bumpDiag("err");setDiagErr("HTTP "+r.status)}const d=await r.json();if(r.ok)setDiagLastLen(((d&&d.text)||"").length);if(asrEngine==="avalon"){if(d&&d.fallback){setAvalonFellBack(true);setAvalonFellBackReason(d.avalonError||"")}else if(d&&!d.fallback){setAvalonFellBack(false);setAvalonFellBackReason("")}}if(endpoint==="/api/transcribe"){fetch("/api/log-usage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({route:"/api/transcribe",model:"whisper-1",context:"transcribe-medical",duration_seconds:10,request_meta:{blob_size:b.size,text_length:(d.text||"").length,room:rid}})}).catch(()=>{});}if(d.text&&d.text.trim()&&(tcStraddle||examGenRef.current!==tcGen)){logStaleDrop(tcStraddle?"exam-chunk-straddle":"exam-chunk-late",d.text.trim().length,{room:rid,after_ms:Date.now()-examGenAtRef.current});return}if(d.text&&d.text.trim()){const noise=filterTranscriptNoise(d.text.trim());if(!noise)return;const fixed=applyDict(noise);sInp(p=>{
+if(!disableSilenceSkipRef.current&&Date.now()-lvLastUpdateRef.current<5000&&lvRef.current<1){return;}bumpDiag("lv");if(await isSilentChunk(b)){return}bumpDiag("sil");sPC(p=>p+1);sSt("🔄 書き起こし中...");try{const f=new FormData();f.append("audio",b,"audio.webm");const endpoint=(asrEngine==="avalon"&&!isIOSDevice)?"/api/transcribe-avalon":asrEngine==="qwen"?"/api/transcribe-qwen":asrEngine==="gemini"?"/api/transcribe-gemini":"/api/transcribe";bumpDiag("sent");const r=await fetch(endpoint,{method:"POST",body:f});if(r.ok)bumpDiag("ok");else{bumpDiag("err");setDiagErr("HTTP "+r.status)}const d=await r.json();if(r.ok)setDiagLastLen(((d&&d.text)||"").length);if(asrEngine==="avalon"){if(d&&d.fallback){setAvalonFellBack(true);setAvalonFellBackReason(d.avalonError||"")}else if(d&&!d.fallback){setAvalonFellBack(false);setAvalonFellBackReason("")}}if(endpoint==="/api/transcribe"){fetch("/api/log-usage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({route:"/api/transcribe",model:"whisper-1",context:"transcribe-medical",duration_seconds:10,request_meta:{blob_size:b.size,text_length:(d.text||"").length,room:rid}})}).catch(()=>{});}if(d.text&&d.text.trim()&&(tcStraddle||examGenRef.current!==tcGen)){if(tcStraddle&&examGenRef.current===tcGen&&tcGen===straddleGenRef.current){try{const nz=filterTranscriptNoise(d.text.trim());if(nz){const fx=applyDict(nz);examStraddleRef.current=(examStraddleRef.current?examStraddleRef.current+"\n":"")+fx;setExamStraddle(examStraddleRef.current);logStaleDrop("exam-chunk-straddle-kept",fx.length,{room:rid,after_ms:Date.now()-examGenAtRef.current})}return}catch(e){console.warn("[straddle] 別の欄に置けないため捨てる:",e)}}logStaleDrop(tcStraddle?"exam-chunk-straddle":"exam-chunk-late",d.text.trim().length,{room:rid,after_ms:Date.now()-examGenAtRef.current});return}if(d.text&&d.text.trim()){const noise=filterTranscriptNoise(d.text.trim());if(!noise)return;const fixed=applyDict(noise);sInp(p=>{
 const newInp=foldAccum(p+(p?"\n":"")+fixed);
 // 自動テンプレ切替は廃止（処置/美容キーワード(冷凍凝固・レーザー等)で誤切替し、診察カルテのA-S-O-P疾患別が処置記録形式に倒れるデグレの原因のため）。
 // テンプレはユーザーの手動選択／既定(soap-std=A-S-O-P疾患別)を常に尊重する。処置・美容テンプレは手動選択で利用可。
@@ -4613,10 +4616,12 @@ const undo=()=>{if(!undoRef.current)return;const u=undoRef.current;bumpExamGen()
 // PiPボタン更新の外側ラッパー：本体は openPip 内で定義され pipBtnUpdateRef に登録される
 const pipBtnUpdate=()=>{try{pipBtnUpdateRef.current&&pipBtnUpdateRef.current()}catch(e){console.warn("pipBtnUpdate error:",e)}};
 const clr=async()=>{
-// 録音を続けたまま「次へ」: 切り替えをまたいだチャンクは取り違え防止で捨てるので、次の患者の最初の約10秒が入らない。
+// 録音を続けたまま「次へ」: 切り替えをまたいだチャンク（次の患者の最初の約10秒）は本文に入れず、書き起こし欄の上に分けて出す（要約に入れない）。
 // 黙って欠けないよう短く知らせ、回数を数えるため利用ログに残す（本文なし）（past-records-decision §2）
 try{if(rsRef.current==="recording"){setNextWhileRecNote(true);if(nextWhileRecTimer.current)clearTimeout(nextWhileRecTimer.current);nextWhileRecTimer.current=setTimeout(()=>setNextWhileRecNote(false),6000);fetch("/api/log-usage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({route:"/client/exam-next",model:"none",context:"exam-next-while-recording",request_meta:{room:rid}})}).catch(()=>{})}}catch{}
+const prevStraddle=examStraddleRef.current||"";
 bumpExamGen();
+try{straddleGenRef.current=rsRef.current==="recording"?examGenRef.current:-1}catch{}
 // 音声保存ONで録音が続いている場合: 確認ダイアログで通行止めにせず、録音を止めてバックグラウンド保存に回してから必ず先へ進む。
 // （confirm がブロックされる環境で「次へ」が永久に進めなくなる事故を構造的に防ぐ。ガードは警告であって通行止めにしない）
 try{if(audioSaveRef.current&&mR_save.current&&mR_save.current.state!=="inactive"){mR_save.current.stop();setAudioSaveNote({t:"ok",m:"⏳ 録音の保存を開始しました（バックグラウンドで続行します）"})}}catch(e){console.warn("clr: 音声録音の停止に失敗:",e)}
@@ -4627,14 +4632,14 @@ try{
 // 保存が失敗・無応答でも「次へ」は必ず進める（業務優先）。失敗分は端末内(IndexedDB)に退避し、復元バナーから戻せるようにする。
 let autoSavedInputOnly=false;let autoSaveFailed=false;let autoSaveTimedOut=false;
 const curInp=(iR.current||"").trim();
-if(supabase&&curInp.length>=20&&curInp!==(lastSavedExamInpRef.current||"").trim()){
+if(supabase&&((curInp.length+prevStraddle.trim().length>=20&&curInp!==(lastSavedExamInpRef.current||"").trim())||(!curInp&&prevStraddle.trim().length>=20))){
   sSt("💾 書き起こしを保存中...");
   btnFbSet("examNext","run","保存中…");
   if(examNextWatchdog.current)clearTimeout(examNextWatchdog.current);
   examNextWatchdog.current=setTimeout(()=>{setBtnFb(p=>{if(p.examNext?.s!=="run")return p;const n={...p};delete n.examNext;return n})},25000);
   let saved=false;
   // 20秒で応答がなければ「失敗」として扱い先へ進む（Supabaseの無応答で永久に待たない）
-  try{saved=await Promise.race([saveExamInputOnly(),new Promise(r=>setTimeout(()=>r("timeout"),20000))])}
+  try{saved=await Promise.race([saveExamInputOnly(prevStraddle),new Promise(r=>setTimeout(()=>r("timeout"),20000))])}
   catch(e){console.error("clr: 自動保存で例外:",e);saved=false}
   if(saved===true){autoSavedInputOnly=true;btnFbSet("examNext","ok","✓ 保存しました")}
   else{autoSaveFailed=true;autoSaveTimedOut=(saved==="timeout");btnFbSet("examNext","err",autoSaveTimedOut?"⚠ 保存が応答せず端末に退避":"⚠ 保存できず端末に退避")}
@@ -4643,7 +4648,7 @@ if(autoSaveFailed){
   // 履歴に残せなかったので、端末内の復元データを消さずに残し、復元バナーへ即時反映する
   try{
     if(!examSessionIdRef.current)examSessionIdRef.current=genSessionId();
-    const sid=examSessionIdRef.current;const txt=iR.current||"";
+    const sid=examSessionIdRef.current;const txt=withStraddle(iR.current||"",prevStraddle);
     saveTranscriptSession({sessionId:sid,mode:"exam",text:txt,engine:asrEngine}).catch(e=>console.warn("[autosave] 退避保存エラー:",e));
     setRecoverySessions(prev=>[...((prev||[]).filter(s=>s&&s.sessionId!==sid)),{sessionId:sid,mode:"exam",text:txt,updatedAt:Date.now()}]);
   }catch(e){console.warn("[autosave] 退避処理エラー:",e)}
@@ -8103,7 +8108,7 @@ const fn=actions[sc.id];if(fn)fn();
 {/* 💾停止して保存の状態表示（保存ボタンは停止で消えるため、録音エリアに常設表示） */}
 <BtnFb k="examSave"/>
 {audioSaveNote&&<div style={{fontSize:11,fontWeight:700,padding:"3px 10px",borderRadius:8,background:audioSaveNote.t==="err"?"#fef2f2":"#f0fdf4",border:`1px solid ${audioSaveNote.t==="err"?"#fecaca":"#bbf7d0"}`,color:audioSaveNote.t==="err"?"#b91c1c":"#15803d",whiteSpace:"nowrap"}}>{audioSaveNote.m}</div>}
-{nextWhileRecNote&&<div data-next-while-rec-note="1" role="status" style={{fontSize:11,fontWeight:700,padding:"3px 10px",borderRadius:8,background:"#fffbeb",border:"1px solid #fde68a",color:"#b45309",whiteSpace:"nowrap"}}>録音を続けたまま切り替えました。最初の約10秒は記録されません</div>}
+{nextWhileRecNote&&<div data-next-while-rec-note="1" role="status" style={{fontSize:11,fontWeight:700,padding:"3px 10px",borderRadius:8,background:"#fffbeb",border:"1px solid #fde68a",color:"#b45309",whiteSpace:"nowrap"}}>録音を続けたまま切り替えました。最初の約10秒は書き起こし欄の上に分けて出します（要約には入りません）</div>}
 </div>
 <div style={{display:"flex",gap:mob?4:8,marginBottom:14,flexWrap:mob?"wrap":"nowrap"}}>
 <button onClick={()=>sum()} disabled={ld||sumRunning||!inp.trim()} title="AIで要約する" onMouseEnter={e=>showTip(e,"AIで要約する")} onMouseLeave={hideTip} style={{flex:1,padding:"4px 16px",borderRadius:10,border:"none",background:ld?"rgba(160,220,100,0.2)":"linear-gradient(135deg, rgba(140,210,80,0.8), rgba(180,230,100,0.75), rgba(200,240,120,0.7))",color:"#1a3a10",fontSize:11,fontWeight:700,fontFamily:"inherit",cursor:"pointer",opacity:!inp.trim()?0.4:1,boxShadow:!ld&&inp.trim()?"0 4px 15px rgba(61,90,30,.3), 0 2px 4px rgba(0,0,0,.1)":"none",transition:"all 0.2s",minWidth:60,whiteSpace:"nowrap",height:mob?44:undefined}}>{ld?"⏳ 処理中...":"⚡ 要約"}</button><BtnFb k="sum"/>
@@ -8120,6 +8125,11 @@ const fn=actions[sc.id];if(fn)fn();
 <span style={{fontSize:13,fontWeight:700,color:C.pDD,whiteSpace:"nowrap",flexShrink:0}}>📝 書き起こし</span>
 <div style={{display:"flex",gap:4,alignItems:"center",flexWrap:"wrap"}}><span style={{fontSize:10,color:C.g400,fontWeight:600,whiteSpace:"nowrap"}}>高さ:</span>{[[1,"小"],[2,"中"],[4,"大"]].map(([f,label])=><button key={f} type="button" onClick={()=>{setConsultTaSize(f);try{localStorage.setItem("mk_consultTextareaHeight",String(f))}catch{}}} style={{padding:"2px 7px",borderRadius:6,border:consultTaSize===f?`2px solid ${C.p}`:`1px solid ${C.g200}`,background:consultTaSize===f?C.pLL:C.w,fontSize:10,fontWeight:consultTaSize===f?700:500,color:consultTaSize===f?C.pD:C.g500,fontFamily:"inherit",cursor:"pointer",whiteSpace:"nowrap"}}>{label}</button>)}<button onClick={runTypoCheck} disabled={typoLd} title="AIが書き起こしの医療用語誤字を検出" onMouseEnter={e=>showTip(e,"AIが医療用語の誤字を検出")} onMouseLeave={hideTip} style={{padding:"2px 6px",borderRadius:8,border:`1px solid ${C.p}44`,background:typoLd?"#e5e7eb":"#fffbeb",fontSize:11,fontWeight:600,color:typoLd?C.g400:"#92400e",fontFamily:"inherit",cursor:typoLd?"wait":"pointer"}}>{typoLd?"🔬...":"🔬"}</button><BtnFb k="examScan"/>{!mob&&<span style={{fontSize:11,color:C.g400}}>{(iR.current||"").length}文字</span>}{rs==="recording"&&<span style={{fontSize:10,color:C.g400,marginLeft:8}}>{inp.length}文字{el>0&&<span style={{marginLeft:6,color:C.g400}}>/ 録音{Math.floor(el/60)>0?Math.floor(el/60)+"分":""}{el%60}秒</span>}{el>10&&inp.length>0&&<span style={{marginLeft:6,color:lv>50?"#22c55e":lv>20?"#f59e0b":"#ef4444"}}>{lv>50?"🎤 明瞭":lv>20?"🎤 普通":"🎤 小さい"}</span>}</span>}</div>
 </div>
+{examStraddle&&<div data-straddle-box="1" style={{marginBottom:6,padding:"8px 10px",borderRadius:10,border:"1.5px dashed #f59e0b",background:"#fffbeb"}}>
+<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:4}}><span style={{fontSize:12,fontWeight:800,color:"#b45309"}}>⚠ 前の診察の終わりが混ざっている可能性があります（要約には含めません）</span><button type="button" data-straddle-del="1" onClick={()=>{examStraddleRef.current="";setExamStraddle("")}} style={{flexShrink:0,padding:"3px 10px",borderRadius:8,border:"1px solid #fcd34d",background:"#fff",color:"#b45309",fontSize:12,fontWeight:700,cursor:"pointer"}}>🗑 削除</button></div>
+<div style={{fontSize:13,color:"#78350f",whiteSpace:"pre-wrap",userSelect:"text",lineHeight:1.6}}>{examStraddle}</div>
+<div style={{fontSize:10,color:"#a16207",marginTop:4}}>この患者の話なら、選んでコピーし下の欄に貼ってください。残したまま保存すると、印を付けて記録に残ります。</div>
+</div>}
 <textarea value={inp} onChange={e=>{sInp(e.target.value)}} placeholder="録音ボタンで音声を書き起こし、または直接入力..." style={{width:"100%",height:(mob?150:200)*consultTaSize,padding:10,borderRadius:12,border:`1.5px solid ${C.g200}`,background:C.g50,fontSize:15,color:C.g900,fontFamily:"inherit",resize:"vertical",lineHeight:1.6,boxSizing:"border-box"}}/>
 </div>
 {/* 右カラム: 要約結果 */}

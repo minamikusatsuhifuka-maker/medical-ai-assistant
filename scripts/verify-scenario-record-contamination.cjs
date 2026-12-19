@@ -32,7 +32,7 @@ async function setup(browser, { delayOf }) {
   await ctx.route("**/api/extract-*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
   await ctx.route("**/api/summarize", async (r) => {
     let body = {}; try { body = JSON.parse(r.request().postData() || "{}"); } catch {}
-    sums.push((body.text || "").length);
+    sums.push(body.text || "");
     await sleep(4000);
     r.fulfill({ status: 200, contentType: "text/event-stream", body: `data: ${JSON.stringify({ chunk: "S）前の患者の要約", model: "m" })}\n\ndata: ${JSON.stringify({ done: true, model: "m" })}\n\n` }).catch(() => {});
   });
@@ -97,7 +97,7 @@ async function setup(browser, { delayOf }) {
     await t.next(); // 1 本目は前の記録として保存される。2 本目の応答はこのあと届く
     const note = t.page.locator("[data-next-while-rec-note]");
     await note.waitFor({ timeout: 3000 });
-    assert((await note.innerText()).includes("録音を続けたまま切り替えました。最初の約10秒は記録されません"), "録音したまま「次へ」→ 短い表示が出る（past-records-decision §2）");
+    assert((await note.innerText()).includes("録音を続けたまま切り替えました。最初の約10秒は書き起こし欄の上に分けて出します"), "録音したまま「次へ」→ 短い表示が出る（past-records-decision §2）");
     await t.page.waitForTimeout(500);
     assert(t.nextRec.length === 1, "回数を数えるため利用ログに 1 回残す（本文なし）");
     await t.page.waitForTimeout(6500);
@@ -109,13 +109,53 @@ async function setup(browser, { delayOf }) {
     console.log("   捨てた記録:", JSON.stringify(t.drops));
     assert(!v.includes("チャンク1番"), "前の記録の 1 本目は次の記録に残らない");
     assert(!v.includes("チャンク2番"), "「次へ」のあとに届いた 2 本目（前の記録のもの）は次の記録に入らない");
-    assert(!v.includes("チャンク3番"), "切り替えをまたいで録った 3 本目は次の記録に入らない（判定できないので捨てる側）");
+    assert(!v.includes("チャンク3番"), "切り替えをまたいで録った 3 本目は本文に入らない");
+    const box = t.page.locator("[data-straddle-box]");
+    assert((await box.count()) === 1 && (await box.innerText()).includes("チャンク3番") && (await box.innerText()).includes("前の診察の終わりが混ざっている可能性があります"), "3 本目は捨てずに、見出し付きで書き起こし欄の上に分けて出す（records-approval-and-boundary §2-1）");
+    assert(!(await box.innerText()).includes("チャンク2番"), "「次へ」の前に録り終えた 2 本目は、分けた欄にも入らない（前の患者のもの）");
     assert(v.includes("チャンク4番"), "切り替えのあとに録り始めた 4 本目は次の記録に入る");
     const rules = t.drops.map((d) => d.rule);
-    assert(rules.includes("exam-chunk-late") && rules.includes("exam-chunk-straddle"), "捨てたことを記録する（exam-chunk-late・exam-chunk-straddle）");
-    assert(t.inserts.length === 1 && (t.inserts[0].input_text || "").includes("チャンク1番") && !(t.inserts[0].input_text || "").includes("チャンク2番"), "前の記録は 1 本目だけで保存される（書き起こしのみ）");
-    assert(t.pageErrors.length === 0, "pageerror ゼロ" + (t.pageErrors.length ? ": " + t.pageErrors.join(" | ") : ""));
+    assert(rules.includes("exam-chunk-late") && rules.includes("exam-chunk-straddle-kept"), "記録する（捨てた exam-chunk-late・分けた exam-chunk-straddle-kept）");
+    // 要約: 分けた欄は入力に渡さない
     await t.rec.click().catch(() => {});
+    await t.page.waitForTimeout(2500);
+    const nSum = t.sums.length;
+    await t.page.locator('button[title="AIで要約する"]').last().click().catch(() => {});
+    for (let i = 0; i < 100 && t.sums.length === nSum; i++) await t.page.waitForTimeout(100);
+    const sumText = t.sums[t.sums.length - 1] || "";
+    assert(t.sums.length > nSum && sumText.includes("チャンク4番") && !sumText.includes("チャンク3番"), "要約の入力に分けた欄は入らない");
+    await t.page.waitForTimeout(6000);
+    const ins2 = t.inserts[t.inserts.length - 1] || {};
+    assert(t.inserts.length === 2 && (ins2.input_text || "").startsWith("【⚠ 前の診察の終わりが混ざっている可能性があります（要約には含めていません）】") && (ins2.input_text || "").includes("チャンク3番") && (ins2.input_text || "").includes("【ここまで】"), "保存すると、分けた欄は印を付けて書き起こしの先頭に残る");
+    // 次へ → 欄は空。削除ボタンの確かめは D で
+    await t.next();
+    await t.page.waitForTimeout(1500);
+    assert((await box.count()) === 0, "「次へ」で分けた欄は空になる");
+    assert((t.inserts[0].input_text || "").includes("チャンク1番") && !(t.inserts[0].input_text || "").includes("チャンク2番") && !(t.inserts[0].input_text || "").includes("【⚠"), "前の記録は 1 本目だけで保存される（書き起こしのみ・印なし）");
+    assert(t.pageErrors.length === 0, "pageerror ゼロ" + (t.pageErrors.length ? ": " + t.pageErrors.join(" | ") : ""));
+    await t.ctx.close();
+  }
+
+  console.log("D. 分けた欄の 🗑 削除");
+  {
+    const t = await setup(browser, { delayOf: () => 0 });
+    await t.startRec();
+    for (let i = 0; i < 300 && t.nT() < 1; i++) await t.page.waitForTimeout(100);
+    await t.page.waitForTimeout(3000);
+    await t.next(); // 録音中の 2 本目が切り替えをまたぐ
+    const box = t.page.locator("[data-straddle-box]");
+    await box.waitFor({ timeout: 15000 });
+    await t.page.locator("[data-straddle-del]").click();
+    await t.page.waitForTimeout(300);
+    assert((await box.count()) === 0, "🗑 削除をワンタップで欄が消える");
+    await t.rec.click().catch(() => {});
+    await t.page.waitForTimeout(2500);
+    const before = t.inserts.length;
+    await t.next();
+    await t.page.waitForTimeout(2500);
+    const last = t.inserts[t.inserts.length - 1] || {};
+    assert(t.inserts.length === before || !(last.input_text || "").includes("【⚠"), "消したあとに保存しても印は付かない");
+    assert(t.pageErrors.length === 0, "pageerror ゼロ" + (t.pageErrors.length ? ": " + t.pageErrors.join(" | ") : ""));
     await t.ctx.close();
   }
 
