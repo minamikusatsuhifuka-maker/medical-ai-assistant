@@ -59,7 +59,18 @@ async function tryGeminiStream(apiKey, text, prompt, modelList, encoder, control
       let used = false;
       let usage = null; // 最後のチャンクの usageMetadata（思考の分を含めて利用ログに残す）
       let finishReason = "";
+      // 切り替え前の断片を画面に送らない（2026-12-19 record-contamination-fix §2）。
+      // 本文が空と判定する長さ（10 字）を超えるまでは手元に溜め、超えたらまとめて送ってから流す。
+      // それより後で失敗して次のモデルに移るときは、画面に { reset } を送って前の本文を捨てさせる（字数に関係なく）。
+      let held = "";
+      let sent = false;
+      const flush = () => {
+        if (!held) return;
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ chunk: held, model, primary })}\n\n`));
+        held = ""; sent = true;
+      };
 
+      try {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -79,13 +90,20 @@ async function tryGeminiStream(apiKey, text, prompt, modelList, encoder, control
             if (chunk) {
               totalText += chunk;
               used = true;
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify({ chunk, model, primary })}\n\n`));
+              held += chunk;
+              if (sent || totalText.trim().length > 10) flush();
             }
           } catch {}
         }
       }
+      } catch (e) {
+        // 流している途中で切れた: 送った分は画面に捨てさせてから次のモデルへ
+        if (sent) controller.enqueue(encoder.encode(`data: ${JSON.stringify({ reset: true, model, primary, reason: "stream-error" })}\n\n`));
+        throw e;
+      }
 
       if (used && totalText.trim().length > 10) {
+        flush();
         // usage: 比較ボタンが 1 回の金額を画面に出すため（入力・出力＝思考込み・キャッシュ）
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ done: true, model, primary, total: totalText, finishReason, usage: { input: usage?.promptTokenCount || 0, output: geminiOutputTokens(usage), cached: usage?.cachedContentTokenCount || 0 } })}\n\n`));
         // 2026-11-14: ストリーミング（診察の要約）は利用ログに残していなかった。月の金額を正しく数えるため記録する。
@@ -101,6 +119,7 @@ async function tryGeminiStream(apiKey, text, prompt, modelList, encoder, control
       }
       // 本文が空（または短すぎる）＝空応答。思考で上限を使い切った MAX_TOKENS もここに来る
       attempts.push({ model, fail: "empty", finish_reason: finishReason || null, thoughts_tokens: usage?.thoughtsTokenCount || 0, chars: totalText.length });
+      if (sent) controller.enqueue(encoder.encode(`data: ${JSON.stringify({ reset: true, model, primary, reason: "empty" })}\n\n`));
     } catch (e) { attempts.push({ model, fail: String(e?.message || e).slice(0, 120) }); }
   }
   // 全部だめだった回も残す（success:false）

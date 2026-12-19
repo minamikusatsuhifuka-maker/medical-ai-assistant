@@ -4516,6 +4516,7 @@ const reader=r.body.getReader();const decoder=new TextDecoder();let buffer="";le
 while(true){const{done,value}=await reader.read();if(sStale()){try{reader.cancel()}catch{};return}if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split("\n");buffer=lines.pop()||"";
 for(const line of lines){if(!line.startsWith("data: "))continue;try{const json=JSON.parse(line.slice(6));
 if(json.error){sOut("エラー: "+json.error);btnFbSet("sum","err","⚠ 失敗: "+String(json.error).slice(0,40));return}
+/* モデルが変わった／サーバーが作り直しを指示した: 前のモデルの本文は字数に関係なく捨てる（record-contamination-fix §2） */if(json.reset||(json.chunk&&json.model&&usedModel&&json.model!==usedModel)){if(finalSummary)logStaleDrop("exam-summary-model-switch",finalSummary.length,{from:usedModel,to:json.model||""});finalSummary="";sOut("");if(json.reset){usedModel="";continue}}
 if(json.chunk){if(!finalSummary){btnFbClear("sum");setExamUsed({model:json.model,primary:json.primary||json.model,running:true,text:""})}/* ストリーミング: 結果欄に文字が流れ始めたら⏳表示を消す */finalSummary+=json.chunk;sOut(finalSummary);if(json.model)usedModel=json.model;setProg(Math.min(85,40+Math.floor(finalSummary.length/10)))}
 if(json.done){const g=applyDrugGuard(finalSummary);sOut(g.text);setGeminiModel(usedModel);setExamUsed({model:json.model||usedModel,primary:json.primary||json.model||usedModel,running:false,text:g.text,finishReason:json.finishReason||""});setProg(90);sumDoneRef.current=true;btnFbSet("sum","ok","✓ 要約完了");await saveRecord(iR.current,g.text);extractRx(g.text);if(examGenRef.current===sg)await autoCopySummary(g.text,`要約完了 ✓ [${usedModel}]`+drugWarnSuffix(g),`要約完了 [${usedModel}]`+drugWarnSuffix(g));}}catch{}}}}
 }catch{sSt("エラーが発生しました");btnFbSet("sum","err","⚠ 失敗: 通信エラー")}finally{sLd(false);setProg(0)}};
@@ -4567,7 +4568,7 @@ const runAbSum=async()=>{
           try{
             const j=JSON.parse(line.slice(6));
             if(j.error){errMsg=String(j.error)}
-            if(j.chunk){if(ttft===null){ttft=Math.round(performance.now()-t0);patch(m.key,{ttft})}acc+=j.chunk;if(j.model)usedModel=j.model;patch(m.key,{text:acc})}
+            if(j.reset||(j.chunk&&j.model&&usedModel&&j.model!==usedModel)){acc="";usedModel="";patch(m.key,{text:""});if(j.reset)continue}if(j.chunk){if(ttft===null){ttft=Math.round(performance.now()-t0);patch(m.key,{ttft})}acc+=j.chunk;if(j.model)usedModel=j.model;patch(m.key,{text:acc})}
             if(j.model&&!usedModel)usedModel=j.model;
             if(j.done&&j.usage)usage=j.usage;
           }catch{}
