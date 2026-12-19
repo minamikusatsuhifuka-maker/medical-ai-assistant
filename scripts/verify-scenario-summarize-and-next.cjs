@@ -67,9 +67,15 @@ async function setup(browser, { sumFail = false, saveFail = false, copyFail = fa
   const page = await ctx.newPage();
   const pageErrors = [];
   page.on("pageerror", (e) => pageErrors.push(String(e)));
-  await page.goto(BASE, { waitUntil: "domcontentloaded" });
   const ta = page.locator('textarea[placeholder*="録音ボタン"]').first();
-  await ta.waitFor({ timeout: 30000 });
+  // 画面の JavaScript が動き出す（hydration）まで待つ。回線で画面のファイルが時間切れになったときは読み直す（アプリの動きとは別の、検証側の揺れ）
+  let hydrated = false;
+  for (let tryN = 0; tryN < 4 && !hydrated; tryN++) {
+    await page.goto(BASE, { waitUntil: "domcontentloaded", timeout: 60000 }).catch(() => {});
+    for (let i = 0; i < 100 && !hydrated; i++) { hydrated = await page.evaluate(() => { const t = document.querySelector('textarea[placeholder*="録音ボタン"]'); return !!(t && Object.keys(t).some((k) => k.startsWith("__reactProps"))); }).catch(() => false); if (!hydrated) await page.waitForTimeout(200); }
+    if (!hydrated) console.log("     （画面が動き出さないので読み直す）");
+  }
+  if (!hydrated) throw new Error("画面が動き出さない（回線）");
   const rec = page.locator('button[title="録音開始 / 停止"]').first();
   const startRec = async () => { for (let i = 0; i < 6; i++) { await rec.click(); /* 始まるのが遅いときにもう一度押すと止めてしまうので、押したら最大 6 秒待つ */ for (let j = 0; j < 30; j++) { await page.waitForTimeout(200); if (await page.getByText(/録音中/).count()) return; } } throw new Error("録音が始まらない"); };
   const btn = page.locator("[data-sum-next]");
