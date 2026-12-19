@@ -63,7 +63,9 @@ async function setup(browser, { sumFail = false, saveFail = false } = {}) {
   // 切り替わった瞬間（書き起こし欄が空になった時刻）を記録する
   const watchSwitch = () => page.evaluate(() => { const ta = document.querySelector('textarea[placeholder*="録音ボタン"]'); const id = setInterval(() => { if (ta && ta.value === "" && !window.__switchAt) { window.__switchAt = Date.now(); clearInterval(id); } }, 20); });
   const clip = () => page.evaluate(() => window.__clip);
-  return { ctx, page, ta, rec, startRec, btn, ev, pageErrors, watchSwitch, clip, nT: () => nT };
+  // 本番は画面の準備（hydration）が遅く、早く入れた文字が消えることがある。ボタンが押せるまで入れ直す
+  const fill = async (text) => { for (let i = 0; i < 20; i++) { await ta.fill(text); await page.waitForTimeout(500); if ((await ta.inputValue()) === text && !(await btn.isDisabled())) return; } throw new Error("入力が反映されない: 欄 " + (await ta.inputValue()).length + " 字・ボタン " + (await btn.isDisabled() ? "押せない " : "押せる ") + JSON.stringify(await page.evaluate(() => { const b = document.querySelector("[data-sum-next]"); return b && b.nextElementSibling ? b.nextElementSibling.textContent : ""; }))); };
+  return { ctx, page, ta, rec, startRec, btn, ev, pageErrors, watchSwitch, clip, fill, nT: () => nT };
 }
 
 (async () => {
@@ -109,7 +111,7 @@ async function setup(browser, { sumFail = false, saveFail = false } = {}) {
     console.log(title);
     const t = await setup(browser, opt);
     const text = "腕のかゆみが二週間続いています。夜に強くなります。前回の塗り薬は効きました。";
-    await t.ta.fill(text);
+    await t.fill(text);
     await t.btn.click();
     await t.page.waitForTimeout(7000);
     assert((await t.ta.inputValue()) === text, `${why}が失敗 → 切り替わらない（書き起こしはそのまま）`);
@@ -125,7 +127,7 @@ async function setup(browser, { sumFail = false, saveFail = false } = {}) {
   console.log("4. 連打");
   {
     const t = await setup(browser);
-    await t.ta.fill("腕のかゆみが二週間続いています。夜に強くなります。前回の塗り薬は効きました。");
+    await t.fill("腕のかゆみが二週間続いています。夜に強くなります。前回の塗り薬は効きました。");
     await t.btn.click({ clickCount: 3 });
     await t.btn.click({ force: true }).catch(() => {});
     await t.btn.dispatchEvent("click").catch(() => {});
@@ -139,7 +141,7 @@ async function setup(browser, { sumFail = false, saveFail = false } = {}) {
   console.log("5. 録音していない状態（手入力）で押す");
   {
     const t = await setup(browser);
-    await t.ta.fill("腕のかゆみが二週間続いています。夜に強くなります。前回の塗り薬は効きました。");
+    await t.fill("腕のかゆみが二週間続いています。夜に強くなります。前回の塗り薬は効きました。");
     await t.watchSwitch();
     await t.btn.click();
     await t.page.waitForTimeout(9000);
