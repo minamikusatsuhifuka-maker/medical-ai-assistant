@@ -820,8 +820,9 @@ ${rows}あるので、**検索ボックスに疾患名を入れて**絞り込ん
 // 読めないときは端末の保存（localStorage mk_summaryModel）で動く（fail-open）。
 // 2026-12-19（gemini-helium §4）: Gemini Helium を足して 3 択。既定は Hydrogen のまま（比較の結果・docs/gemini-helium-2026-12-19.md）
 const SUMMARY_MODEL_OPTIONS=[
-  {v:"exam-helium",label:"Gemini Helium",desc:"お試し・最初の文字まで約4〜5秒（まれに20秒以上）。言っていない病名を見出しにすることがある（失敗したら Hydrogen → 3.8 → 3.6 に自動で切り替え）"},
-  {v:"exam-hydrogen",label:"Gemini 4 Hydrogen",desc:"既定・最初の文字まで約5〜8秒（失敗したら 3.8 → 3.6 に自動で切り替え）"},
+  // warn: 選択肢の横に出す注意（helium-followup §2・2026-12-19）。recommended: 推奨の印
+  {v:"exam-helium",label:"Gemini Helium",warn:"⚠ 検証用。会話にない病名を立てることがあります",desc:"最初の文字まで約4〜5秒（まれに20秒以上）。失敗したら Hydrogen → 3.8 → 3.6 に自動で切り替え"},
+  {v:"exam-hydrogen",label:"Gemini 4 Hydrogen",recommended:true,desc:"既定・最初の文字まで約5〜8秒（失敗したら 3.8 → 3.6 に自動で切り替え）"},
   {v:"exam-3-8",label:"Gemini 3.8 Flash",desc:"戻す用・最初の文字まで約2〜3秒（失敗したら 3.6 に切り替え）"},
 ];
 // 既定（共有の値も端末の保存も無い）＝ Gemini 4 Hydrogen（exam-to-hydrogen §2・2026-11-15 院長の判断）。
@@ -7761,7 +7762,9 @@ return(<div key={p} style={{display:"flex",alignItems:"center",gap:6,padding:"6p
 <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:4}}>
 <div style={{width:16,height:16,borderRadius:"50%",border:`2px solid ${summaryModel===m.v?C.pD:C.g300}`,display:"flex",alignItems:"center",justifyContent:"center"}}>{summaryModel===m.v&&<div style={{width:8,height:8,borderRadius:"50%",background:C.pD}}/>}</div>
 <span style={{fontSize:13,fontWeight:summaryModel===m.v?700:500,color:summaryModel===m.v?C.pD:C.g600}}>{m.label}</span>
+{m.recommended&&<span data-exam-model-recommended="1" style={{fontSize:11,fontWeight:700,color:"#047857",background:"#ecfdf5",border:"1px solid #a7f3d0",borderRadius:6,padding:"1px 6px",whiteSpace:"nowrap"}}>推奨</span>}
 </div>
+{m.warn&&<div data-exam-model-warn={m.v} style={{fontSize:11,fontWeight:700,color:"#b45309",background:"#fffbeb",border:"1px solid #fcd34d",borderRadius:6,padding:"2px 8px",margin:"2px 0 4px 24px"}}>{m.warn}</div>}
 <span style={{fontSize:11,color:C.g400,marginLeft:24}}>{m.desc}</span>
 </label>))}
 </div>

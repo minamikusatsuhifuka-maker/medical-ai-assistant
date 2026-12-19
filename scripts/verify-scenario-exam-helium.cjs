@@ -1,4 +1,4 @@
-// 検証シナリオ: 診察の要約で「Gemini Helium」を選べる（指示書 gemini-helium §4・2026-12-19）。実ブラウザ
+// 検証シナリオ: 診察の要約で「Gemini Helium」を選べる（指示書 gemini-helium §4・2026-12-19）。Helium の注意・Hydrogen の推奨の印（helium-followup §2）。実ブラウザ
 //   既定は Gemini 4 Hydrogen のまま。設定 ▸ 要約AIモデル は Helium / Hydrogen / 3.8 の 3 つ。
 //   mode=helium   … 設定で Helium を押すと共有の値に exam-helium を書く。Helium を選んだ端末の要約は Gemini Helium で作られる
 //   mode=fallback … dev を GEMINI_TEST_FAIL_MODELS=gemini-helium で起動しておく → 要約は Hydrogen で作られ、
@@ -61,6 +61,11 @@ const summarize = async (t) => {
       const opts = await a.page.locator("[data-exam-model-option]").evaluateAll((els) => els.map((e) => e.getAttribute("data-exam-model-option")));
       assert(JSON.stringify(opts) === JSON.stringify(["exam-helium", "exam-hydrogen", "exam-3-8"]), `選択肢は Helium / Hydrogen / 3.8（${opts.join(",")}）`);
       assert(/いま: Gemini 4 Hydrogen（既定）/.test(await a.page.locator('[data-exam-model-status="1"]').first().innerText()), "既定は「いま: Gemini 4 Hydrogen（既定）」");
+      // helium-followup §2: Helium の横に注意・Hydrogen に推奨の印
+      const warn = a.page.locator('[data-exam-model-option="exam-helium"] [data-exam-model-warn="exam-helium"]');
+      assert(await warn.count() === 1 && /検証用。会話にない病名を立てることがあります/.test(await warn.innerText()), "Helium の横に「⚠ 検証用。会話にない病名を立てることがあります」");
+      assert(await a.page.locator('[data-exam-model-option="exam-hydrogen"] [data-exam-model-recommended="1"]').count() === 1 && await a.page.locator("[data-exam-model-recommended]").count() === 1, "推奨の印は Hydrogen だけ");
+      assert(await a.page.locator("[data-exam-model-warn]").count() === 1, "注意が出るのは Helium だけ");
       await a.page.locator('[data-exam-model-option="exam-helium"]').click();
       await a.page.waitForTimeout(1500);
       assert(a.settingWrites.some((w) => w.includes("exam-helium")), "Helium を押すと共有の値（app_settings）に exam-helium を書く（モック）");
