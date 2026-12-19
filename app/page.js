@@ -1104,7 +1104,7 @@ const csModelLabel=(m)=>{
   if(s==="common")return COMMON_PRIMARY_LABEL;
   if(s==="exam-hydrogen")return"Gemini 4 Hydrogen";
   if(s==="exam-3-8")return"Gemini 3.8 Flash";
-  if(s==="gemini-3-8-flash")return COMMON_PRIMARY_LABEL; /* 内部キー＝共通の順番（2026-11-14 から先頭は Hydrogen） */
+  if(s==="gemini-3-8-flash")return COMMON_PRIMARY_LABEL; /* 内部キー＝共通の順番（2026-11-14 から先頭は Hydrogen・2026-12-19 から Helium） */
   if(s==="gemini-3-7-flash")return"Gemini 3.7 Flash";
   if(s==="gemini-3-6-flash")return"Gemini 3.6 Flash";
   if(s==="gemini-3-5-flash-lite")return"Gemini 3.5 Flash-Lite";
@@ -1132,7 +1132,7 @@ const csModelSubLabel=(m)=>{
   if(s==="gemini-3-pro"||s.includes("3.1-pro"))return"最新・最高精度 ⭐";
   if(s==="claude"||s.includes("claude"))return"日本語精度";
   if(s==="gemini-pro"||s.includes("2.5-pro"))return"バランス型";
-  if(s==="gemini-3-8-flash"||s.includes("gemini-4-hydrogen"))return"共通の先頭";
+  if(s==="gemini-3-8-flash"||s.includes(COMMON_PRIMARY_MODEL))return"共通の先頭";
   if(s.includes("3.8-flash"))return"3.7 を指定しても実体は 3.8";
   if(s==="gemini-3-7-flash"||s.includes("3.7-flash"))return"最新・記載が丁寧";
   if(s==="gemini-3-6-flash"||s==="gemini"||s.includes("3.6-flash"))return"速く安定 ✨";
@@ -1610,7 +1610,7 @@ const toggleJourneyModel=(m)=>{
 const[labText,setLabText]=useState("");
 const[labTemplate,setLabTemplate]=useState("free");
 // 要約テストラボの選択肢（2026-11-02: 3.8 Flash / 3.6 Flash の2つ。3.1 Pro・3.5・2.5 Pro・Claude Sonnet 4.6 は外した）
-// 2026-11-14: 1 つめ（内部キー gemini-3-8-flash）は共通の順番なので、中身は Gemini 4 Hydrogen（表示も COMMON_PRIMARY_LABEL）
+// 2026-11-14: 1 つめ（内部キー gemini-3-8-flash）は共通の順番なので、中身は共通の先頭（2026-12-19 から Gemini Helium・表示も COMMON_PRIMARY_LABEL）
 // Claude は補充しない院長の判断（exam-model-decision 追加）。古い端末に残った claude の選択は読み込みで外す
 // gemini-3-8-flash は /api/summarize で共通の順番（GEMINI_MODELS）、gemini-3-6-flash は 3.6 → 3.5 → 2.5
 const LAB_MODEL_OPTIONS=["gemini-3-8-flash","gemini-3-6-flash"];

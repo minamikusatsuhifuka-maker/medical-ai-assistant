@@ -1,4 +1,7 @@
 // 要約・校正・生成系ルートで共通利用するGeminiモデルのフォールバック順。
+// 2026-12-19: gemini-helium を先頭に（院長の指示・gemini-helium §3）。Hydrogen と同じ料金（$1.50 / $7.50）の後継。
+//   順番は Helium → Hydrogen → 3.8 → 3.6 → 3.5 → 2.5。3.7 は 3.8 の別名（同じモデル）なので外した。
+//   gemini-4-helium は使わない（modelVersion は gemini-helium の別名）。戻すときはこの配列の先頭を外すだけ（Hydrogen が先頭に戻る）。
 // 2026-11-14: gemini-4-hydrogen を先頭に（院長の指示・gemini-4-migration）。thinkingLevel は必ず明示（下の GEMINI_THINKING）。
 //   実測と料金は docs/gemini-4-hydrogen-2026-11-14.md。戻すときはこの配列の先頭を外すだけ（3.8 が先頭に戻る）。
 // 2026-11-02: gemini-3.8-flash を先頭に（2026-08〜は3.7、2026-07は3.6）。
@@ -6,7 +9,7 @@
 //   フォールバックとして別のモデルになるのは 3.6 から。3.7 は残すが「3.7 に落ちれば安全」とは考えない。
 // 旧 gemini-2.0-flash は無効化されたため使用しない。
 // ※二重管理を避けるため、モデル変更はこの1ファイルのみで行う。画面の表示名は app/lib/model-labels.js がここから作る。
-export const GEMINI_MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash"];
+export const GEMINI_MODELS = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash"];
 
 // 検証用: 開発時だけ、環境変数 GEMINI_TEST_FAIL_MODELS（カンマ区切り）に書いたモデルをわざと失敗させる。
 // 3.8・3.7 を両方失敗させて 3.6 に届くかを確かめるため。NODE_ENV=production では常に false（本番では効かない）。
@@ -25,7 +28,8 @@ export function geminiTestFail(model) {
 // 廃番疑いが出たら、人が判断してこのファイルのモデル名を更新する（1ファイルで全ルートに反映）。
 // ※3.5-flash-lite は診察Lite撤去（複数疾患SOAP分離不可）に伴い監視対象から除外（使わないモデルの監視は不要）。
 // ※2.5-pro は GEMINI_MODELS から外したが、選好「gemini-pro」で今も呼ぶため監視対象には残す。
-export const ACTIVE_MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-pro"];
+// 2026-12-19: gemini-helium を足した（gemini-helium §3）。3.7 は共通の順番から外したが、古い選好 gemini-3-7-flash で今も呼べるので残す。
+export const ACTIVE_MODELS = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-pro"];
 // 一部ルートが選好「gemini-3-pro」で使うプレビュー版。提供が流動的なので廃番警告は控えめに扱う（参考情報）。
 export const PREVIEW_MODELS = ["gemini-3.1-pro-preview", "gemini-3-pro-preview"];
 
@@ -62,7 +66,7 @@ export const isExamChoice = (v) => Object.prototype.hasOwnProperty.call(EXAM_MOD
 // 自動フォールバックは 3.8 → 3.7 → 3.6 の順で残し、その後ろに従来の 3.5 → 2.5 を付けて全滅を避ける。
 // 実測（2026-11-02・本番APIキー）: gemini-3.8-flash は 200（thinkingLevel low は可・minimal は 400）。
 //   なお gemini-3.7-flash を指定しても応答の modelVersion は gemini-3.8-flash だった（Google 側で 3.7 が 3.8 を指している）。
-// 2026-11-02 の §1 で共通の順番（GEMINI_MODELS）も 3.8 先頭になったので、同じものを指す（2026-11-14 から Hydrogen 先頭）
+// 2026-11-02 の §1 で共通の順番（GEMINI_MODELS）も 3.8 先頭になったので、同じものを指す（2026-11-14 から Hydrogen 先頭・2026-12-19 から Helium 先頭。thinking は medium）
 export const MINUTES_SUMMARY_MODELS = GEMINI_MODELS;
 
 // ---- thinkingLevel の分岐（モデル世代ごとにサポート値が違う） ----

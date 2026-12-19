@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { logUsage } from "../../lib/log-usage";
-import { GEMINI_MODELS, extractGeminiText, applyThinking, geminiOutputTokens } from "../../lib/gemini-models";
+import { GEMINI_MODELS, extractGeminiText, applyThinking, geminiOutputTokens, geminiTestFail } from "../../lib/gemini-models";
 import { scrubPII } from "../../lib/explain-knowledge";
 
 export const maxDuration = 120;
@@ -31,6 +31,8 @@ async function callGemini(userText) {
   if (!apiKey) throw new Error("GEMINI_API_KEY が設定されていません");
   let lastErr = "";
   for (const model of GEMINI_MODELS) {
+    // 検証用: 開発時だけ、指定したモデルをわざと失敗させて切り替わりを確かめる（本番では効かない・gemini-helium §3）
+    if (geminiTestFail(model)) { lastErr = `${model}: 検証のため失敗させた`; continue; }
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
       // 抽出・整形タスクのため思考は最小化（Gemini 3.x は思考既定ONで枠固定JSON抽出が切れる）。

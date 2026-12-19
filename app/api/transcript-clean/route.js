@@ -1,5 +1,5 @@
 import { logUsage } from "../../lib/log-usage";
-import { GEMINI_MODELS, applyThinking, geminiOutputTokens } from "../../lib/gemini-models";
+import { GEMINI_MODELS, applyThinking, geminiOutputTokens, geminiTestFail } from "../../lib/gemini-models";
 
 export const maxDuration = 120;
 
@@ -39,6 +39,8 @@ const MODELS = GEMINI_MODELS;
 async function callGemini(model, text) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY 未設定");
+  // 検証用: 開発時だけ、指定したモデルをわざと失敗させて切り替わりを確かめる（本番では効かない・gemini-helium §3）
+  if (geminiTestFail(model)) throw new Error(`${model}: 検証のため失敗させた`);
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
   const res = await fetch(url, {
     method: "POST",
