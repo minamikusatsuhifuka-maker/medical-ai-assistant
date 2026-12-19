@@ -76,6 +76,8 @@ export const MINUTES_SUMMARY_MODELS = GEMINI_MODELS;
 // 実測（2026-11-14・本番APIキー）: gemini-4-hydrogen は low / medium / high（既定）/ xhigh。minimal は 400。
 //   指定しないと既定の high になり、思考トークン（出力として課金）が low の約3倍。
 //   → Hydrogen はどの経路でも必ず明示する（未指定にしない）。
+// 実測（2026-12-19・本番APIキー）: gemini-helium は minimal / low / medium / high（既定）/ xhigh / max がすべて 200。
+//   短い質問で思考トークンは 未指定 366・low 104・medium 159・high 712。→ Helium も必ず明示する。
 const MINIMAL_UNSUPPORTED_MINOR = 7;
 
 // 作業ごとの思考の強さ（2026-11-14 院長の指示: 既定の High のままにしない）。
@@ -90,6 +92,7 @@ export const GEMINI_THINKING = {
 
 // 指定モデルに付けるべき thinkingLevel を返す。付けるべきでなければ null。
 // level は作業ごとの強さ（"low" / "medium" / "high"）。
+// - Helium（gemini-helium / gemini-4-helium）→ level そのまま
 // - gemini-4 系（Hydrogen）→ level そのまま（minimal は 400 なので low に読み替える）
 // - gemini-3.7 以降 → level（minimal は 400 なので low に読み替える）
 // - それ以外の gemini-3.x（3.6 / 3.5 / 3.1-pro 等） → low は "minimal"（従来どおり）、それ以外は level
@@ -97,6 +100,9 @@ export const GEMINI_THINKING = {
 export function thinkingLevelFor(model, level = GEMINI_THINKING.default) {
   if (!model) return null;
   const lv = level || GEMINI_THINKING.default;
+  // Helium は版の数字が名前に無い（gemini-helium）。gemini-4-helium も同じモデル（modelVersion は gemini-helium）。
+  //   既定は high なので、ここで必ず作業ごとの強さ（low / medium）を付ける。minimal も通るが、指示書どおり low より下げない。
+  if (/^gemini-(4-)?helium/.test(model)) return lv;
   if (/^gemini-4/.test(model)) return lv === "minimal" ? "low" : lv;
   if (!model.startsWith("gemini-3")) return null;
   const m = model.match(/^gemini-3\.(\d+)/);
