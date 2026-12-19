@@ -48,7 +48,10 @@ export const EXAM_SUMMARY_MODELS = ["gemini-3.6-flash", "gemini-3.7-flash", "gem
 // 設定 ▸ 要約AIモデル の 2 択。選んだ値は Supabase の app_settings（key=exam_summary_model）に入り、全端末に効く。
 // サーバー（/api/summarize）も要約のたびに共有の値を読み直す（読めなければ端末が送った値で動く＝fail-open）。
 export const EXAM_MODEL_SETTING_KEY = "exam_summary_model";
+// 2026-12-19（gemini-helium §4）: exam-helium を足して 3 択に。既定は Hydrogen のまま（10 本 × 5 回の比較で、Helium は
+//   医師が言っていない病名（じんましん・脂漏性皮膚炎）を見出しに立てる回が多く、最初の文字までの外れも長かった。docs/gemini-helium-2026-12-19.md）。
 export const EXAM_MODEL_CHAINS = {
+  "exam-helium": ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"],
   "exam-hydrogen": ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"],
   "exam-3-8": ["gemini-3.8-flash", "gemini-3.6-flash"],
 };

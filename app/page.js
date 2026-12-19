@@ -818,8 +818,10 @@ ${rows}あるので、**検索ボックスに疾患名を入れて**絞り込ん
 // 診察の要約の「要約AIモデル」（指示書 exam-to-hydrogen §1・2026-11-14）。2 択。v は /api/summarize の EXAM_MODEL_CHAINS のキー。
 // 選んだ値は Supabase の app_settings（key=exam_summary_model）に入り、全端末に効く（サーバーも要約のたびに読み直す）。
 // 読めないときは端末の保存（localStorage mk_summaryModel）で動く（fail-open）。
+// 2026-12-19（gemini-helium §4）: Gemini Helium を足して 3 択。既定は Hydrogen のまま（比較の結果・docs/gemini-helium-2026-12-19.md）
 const SUMMARY_MODEL_OPTIONS=[
-  {v:"exam-hydrogen",label:"Gemini 4 Hydrogen",desc:"最初の文字まで約8秒（失敗したら 3.8 → 3.6 に自動で切り替え）"},
+  {v:"exam-helium",label:"Gemini Helium",desc:"お試し・最初の文字まで約4〜5秒（まれに20秒以上）。言っていない病名を見出しにすることがある（失敗したら Hydrogen → 3.8 → 3.6 に自動で切り替え）"},
+  {v:"exam-hydrogen",label:"Gemini 4 Hydrogen",desc:"既定・最初の文字まで約5〜8秒（失敗したら 3.8 → 3.6 に自動で切り替え）"},
   {v:"exam-3-8",label:"Gemini 3.8 Flash",desc:"戻す用・最初の文字まで約2〜3秒（失敗したら 3.6 に切り替え）"},
 ];
 // 既定（共有の値も端末の保存も無い）＝ Gemini 4 Hydrogen（exam-to-hydrogen §2・2026-11-15 院長の判断）。
@@ -827,7 +829,7 @@ const SUMMARY_MODEL_OPTIONS=[
 const DEFAULT_SUMMARY_MODEL="exam-hydrogen";
 const EXAM_SETTING_KEY="exam_summary_model";
 const isValidSummaryModel=(v)=>SUMMARY_MODEL_OPTIONS.some(o=>o.v===v);
-const examChoiceLabel=(v)=>(SUMMARY_MODEL_OPTIONS.find(o=>o.v===v)||SUMMARY_MODEL_OPTIONS[0]).label;
+const examChoiceLabel=(v)=>(SUMMARY_MODEL_OPTIONS.find(o=>o.v===v)||SUMMARY_MODEL_OPTIONS.find(o=>o.v===DEFAULT_SUMMARY_MODEL)).label;
 
 export default function Home(){
 const{isMobile:mob,isTablet:tab,w:winW}=useResponsive();
@@ -1102,6 +1104,7 @@ const csModelLabel=(m)=>{
   if(s==="claude")return"Claude Sonnet 4.6";
   if(s==="gemini-pro")return"Gemini 2.5 Pro";
   if(s==="common")return COMMON_PRIMARY_LABEL;
+  if(s==="exam-helium")return"Gemini Helium";
   if(s==="exam-hydrogen")return"Gemini 4 Hydrogen";
   if(s==="exam-3-8")return"Gemini 3.8 Flash";
   if(s==="gemini-3-8-flash")return COMMON_PRIMARY_LABEL; /* 内部キー＝共通の順番（2026-11-14 から先頭は Hydrogen・2026-12-19 から Helium） */

@@ -1,3 +1,4 @@
+// 2026-12-19: 共通の先頭は Gemini Helium・診察の選択肢は Helium / Hydrogen（既定）/ 3.8 の 3 つ（gemini-helium §3・§4）
 // 2026-11-14: 共通の順番の先頭が gemini-4-hydrogen になったので、期待する表示を「Gemini 4 Hydrogen」に直した（内部キー gemini-3-8-flash は不変）
 // 検証シナリオ: モデル名の表示（§2・§5）。診察の要約の選択肢は「Gemini 4 Hydrogen」（既定）と「Gemini 3.8 Flash」（2026-11-15 exam-to-hydrogen）。
 // 比較ボタンは「3.6/3.8/4」（2026-11-15 three-way-compare で 3 列。3 列の中身は verify-scenario-exam-compare.cjs）。説明資料・タスク管理の見出しは生成前は共通の先頭（Gemini 4 Hydrogen）。古い「3.7」「3.5 ✨最新」が出ない（実ブラウザ）
@@ -46,7 +47,8 @@ const EXAM = "2週間前から首のあたりが痒くて赤くなってきま�
   const card = page.locator("div", { has: page.getByText("🤖 要約AIモデル") }).last();
   const ct = await card.innerText();
   console.log("   要約AIモデル:", JSON.stringify(ct.slice(0, 160)));
-  assert(ct.includes("Gemini 4 Hydrogen") && ct.includes("Gemini 3.8 Flash") && !ct.includes("3.6 Flash ✨") && !ct.includes("3.7"), "診察の選択肢は「Gemini 4 Hydrogen」と「Gemini 3.8 Flash」（2026-11-15 exam-to-hydrogen・3.7 の表示なし）");
+  assert(await card.locator("[data-exam-model-option]").count() === 3 && ct.includes("Gemini Helium") && ct.includes("Gemini 4 Hydrogen") && ct.includes("Gemini 3.8 Flash") && !ct.includes("3.6 Flash ✨") && !ct.includes("3.7"), "診察の選択肢は「Gemini Helium」「Gemini 4 Hydrogen」「Gemini 3.8 Flash」の 3 つ（2026-12-19 gemini-helium §4・3.7 の表示なし）");
+  assert(/いま: Gemini 4 Hydrogen/.test(ct), "既定（共有の値が無いとき）は Gemini 4 Hydrogen のまま");
   const st = await page.locator("body").innerText();
   assert(!/3\.5 Flash ✨|最新・超高速/.test(st), "「3.5 Flash ✨最新」が無い");
   // 案内・フッター（help / about の画面）は共通部品から出す。ソースに固定の「3.6 / 3.7」が残っていないことで確かめる
@@ -60,7 +62,7 @@ const EXAM = "2週間前から首のあたりが痒くて赤くなってきま�
     for (let k = 0; k < 6; k++) { await page.locator("button:visible").filter({ hasText: new RegExp(`^\\s*\\S+\\s*${label}\\s*$`) }).first().click().catch(() => {}); try { await page.getByText(h).first().waitFor({ timeout: 3000 }); break; } catch {} }
     const head = await page.locator("h2", { hasText: h }).locator("xpath=..").innerText();
     console.log(`   ${h}:`, JSON.stringify(head.slice(0, 80)));
-    assert(head.includes("Gemini 4 Hydrogen") && !head.includes("3.7"), `${h} の横は生成前 Gemini 4 Hydrogen（固定の 3.7 なし）`);
+    assert(head.includes("Gemini Helium") && !head.includes("3.7"), `${h} の横は生成前 Gemini Helium（共通の先頭・固定の 3.7 なし）`);
   }
   assert(errs.length === 0, "pageerror ゼロ" + (errs.length ? ": " + errs.join(" | ") : ""));
   await browser.close();
