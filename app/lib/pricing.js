@@ -1,4 +1,4 @@
-// 料金マスタ（USD per 1M tokens。2026年5月作成・2026-11-14 に 3.6〜3.8 と 4 Hydrogen を追加）
+// 料金マスタ（USD per 1M tokens。2026年5月作成・2026-11-14 に 3.6〜3.8 と 4 Hydrogen を追加・2026-12-19 に Helium を追加）
 
 export const USD_JPY = Number(process.env.USD_JPY_RATE) || 155;
 
@@ -20,6 +20,10 @@ export const PRICING = {
   "gemini-3.6-flash":          { input: 0.75, output: 3.75,  family: "gemini-3-6-flash" },
   // Gemini 4 Hydrogen（2026-11-14 追加・院長の指示）: 入力 $1.50 / 出力 $7.50（思考トークンも出力として課金）/ キャッシュ読み取り $0.075
   "gemini-4-hydrogen":         { input: 1.50, output: 7.50,  cache_read: 0.075, family: "gemini-4-hydrogen" },
+  // Gemini Helium（2026-12-19 追加・指示書 gemini-helium §1）: 公式 pricing で Hydrogen と同じ 入力 $1.50 / 出力 $7.50（思考込み）/ キャッシュ $0.075。
+  //   gemini-4-helium を指定しても応答の modelVersion は gemini-helium（Google 側の別名）。どちらで記録されても同じ値で数える
+  "gemini-helium":             { input: 1.50, output: 7.50,  cache_read: 0.075, family: "gemini-helium" },
+  "gemini-4-helium":           { input: 1.50, output: 7.50,  cache_read: 0.075, family: "gemini-helium" },
   // Gemini 3.1 Pro 系
   "gemini-3.1-pro-preview":    { input: 2.00, output: 12.00, family: "gemini-3-pro" },
   "gemini-3-pro-preview":      { input: 2.00, output: 12.00, family: "gemini-3-pro" },

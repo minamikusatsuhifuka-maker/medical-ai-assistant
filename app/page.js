@@ -1112,6 +1112,7 @@ const csModelLabel=(m)=>{
   if(s==="gemini")return"Gemini 3.6 Flash";
   // API応答の実モデル名（最新版優先）
   if(s.includes("claude"))return"Claude Sonnet 4.6";
+  if(s.includes("helium"))return"Gemini Helium";
   if(s.includes("gemini-4-hydrogen"))return"Gemini 4 Hydrogen";
   if(s.includes("3.1-pro")||s.includes("3-pro-preview")||s.includes("gemini-3-pro"))return"Gemini 3.1 Pro";
   if(s.includes("3.8-flash")||s.includes("3-8-flash"))return"Gemini 3.8 Flash";
@@ -1140,7 +1141,7 @@ const csModelSubLabel=(m)=>{
   if(s.includes("2.5-flash")||s.includes("2-5-flash"))return"高速";
   return"";
 };
-const csModelColorByLabel=(model)=>{const lbl=csModelLabel(model);if(lbl==="Claude Sonnet 4.6")return"#d97706";if(lbl==="Gemini 3.1 Pro")return"#9333ea";if(lbl==="Gemini 4 Hydrogen")return"#1d4ed8";if(lbl==="Gemini 3.8 Flash")return"#047857";if(lbl==="Gemini 3.7 Flash")return"#059669";if(lbl==="Gemini 3.6 Flash")return"#0d9488";if(lbl==="Gemini 3.5 Flash-Lite")return"#0ea5e9";if(lbl==="Gemini 3.5 Flash")return"#10b981";if(lbl==="Gemini 2.5 Flash")return"#10b981";return"#4285f4"};
+const csModelColorByLabel=(model)=>{const lbl=csModelLabel(model);if(lbl==="Claude Sonnet 4.6")return"#d97706";if(lbl==="Gemini 3.1 Pro")return"#9333ea";if(lbl==="Gemini Helium")return"#7c3aed";if(lbl==="Gemini 4 Hydrogen")return"#1d4ed8";if(lbl==="Gemini 3.8 Flash")return"#047857";if(lbl==="Gemini 3.7 Flash")return"#059669";if(lbl==="Gemini 3.6 Flash")return"#0d9488";if(lbl==="Gemini 3.5 Flash-Lite")return"#0ea5e9";if(lbl==="Gemini 3.5 Flash")return"#10b981";if(lbl==="Gemini 2.5 Flash")return"#10b981";return"#4285f4"};
 // 生成モデル名バッジ（csModelLabel で表示名に変換、内部キーは露出させない）
 // 選択肢をなくした画面のモデル表示（2026-11-02 §3）と、共通の先頭以外で生成したときの注意（黙って別のモデルを使わない）
 const FixedModelNote=({id})=>(<div data-fixed-model={id} style={{fontSize:12,fontWeight:600,color:C.g600,marginBottom:10}}>使うモデル: {COMMON_PRIMARY_LABEL}<span style={{fontWeight:400,color:C.g400,marginLeft:6,fontSize:11}}>（失敗したときは {chainLabel()} の順に自動で切り替え、使ったモデルを結果に表示します）</span></div>);

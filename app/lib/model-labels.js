@@ -7,6 +7,7 @@ export function modelLabel(id) {
   const s = String(id || "").toLowerCase();
   if (!s) return "";
   if (s.includes("claude")) return "Claude Sonnet 4.6";
+  if (s.includes("helium")) return "Gemini Helium";
   if (s.includes("gemini-4-hydrogen")) return "Gemini 4 Hydrogen";
   if (s.includes("3.1-flash-lite")) return "Gemini 3.1 Flash-Lite";
   if (s.includes("3.1-pro") || s.includes("3-pro-preview")) return "Gemini 3.1 Pro";
@@ -15,8 +16,9 @@ export function modelLabel(id) {
   return String(id);
 }
 
-// 短い表示（比較ボタン用）: gemini-3.6-flash → "3.6"、gemini-4-hydrogen → "4"
+// 短い表示（比較ボタン用）: gemini-3.6-flash → "3.6"、gemini-4-hydrogen → "4"、gemini-helium → "Helium"
 export function modelShortLabel(id) {
+  if (/helium/i.test(String(id || ""))) return "Helium";
   const m = String(id || "").toLowerCase().match(/gemini-(\d+(?:\.\d+)?)/);
   return m ? m[1] : modelLabel(id);
 }
