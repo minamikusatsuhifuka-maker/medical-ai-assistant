@@ -1324,7 +1324,7 @@ const smnRestoringRef=useRef(false);
 const smnTextRef=useRef("");
 useEffect(()=>{smnTextRef.current=smnTranscript},[smnTranscript]);
 const[audioSave,setAudioSave]=useState(false),[audioChunks,setAudioChunks]=useState([]),[savedMsg,setSavedMsg]=useState("");
-const[audioSaveNote,setAudioSaveNote]=useState(null);const[nextWhileRecNote,setNextWhileRecNote]=useState(false);const[examStraddle,setExamStraddle]=useState("");const examStraddleRef=useRef("");const straddleGenRef=useRef(-1);const nextWhileRecTimer=useRef(null);// 音声保存の成否表示（無言失敗の可視化）
+const[audioSaveNote,setAudioSaveNote]=useState(null);const[nextWhileRecNote,setNextWhileRecNote]=useState(false);const[examStraddle,setExamStraddle]=useState("");const examStraddleRef=useRef("");const straddleGenRef=useRef(-1);const sumLastRef=useRef(null);const sumFinishedRef=useRef(null);const sumStageRef=useRef(null);const lastCopiedRef=useRef(null);const sumNextBusyRef=useRef(false);const nextWhileRecTimer=useRef(null);// 音声保存の成否表示（無言失敗の可視化）
 const[audioList,setAudioList]=useState([]),[audioListLoading,setAudioListLoading]=useState(false),[audioSignedUrls,setAudioSignedUrls]=useState({}),[audioListMsg,setAudioListMsg]=useState("");
 const[selectedAudios,setSelectedAudios]=useState(new Set()),[audioDeleting,setAudioDeleting]=useState(false);
 const[mp3Converting,setMp3Converting]=useState({}); // {[path]: "loading"|"converting"|"done"|null}
@@ -4506,6 +4506,44 @@ const drugWarnSuffix=(g)=>g.flagged.length?` ⚠書き起こしに無い薬剤�
 // 要約に投げられる書き起こしかを判定（通常要約と比較モードで同じ足切りを使う）
 const examTextGuard=(t,fbKey)=>{if(!t.trim()){sSt("テキストを入力してください");btnFbSet(fbKey,"err","⚠ 失敗: テキストがありません");return false}if(t.trim().length<20){sSt("⚠️ 書き起こしが短すぎます。音声入力を確認してください。");btnFbSet(fbKey,"err","⚠ 失敗: 書き起こしが短すぎます");return false}if(t.replace(/[\s\n]/g,"").length<15){sSt("⚠️ 会話内容が少なすぎます。マイクの位置や音量を確認してください。");btnFbSet(fbKey,"err","⚠ 失敗: 会話内容が少なすぎます");return false}return true};
 
+const sumStage=(st)=>{try{sumStageRef.current&&sumStageRef.current(st)}catch{}};
+// ⚡要約して次へ（summarize-and-next-button）: 録音を止める（⚡要約と同じ stopSum）→ 要約 → 保存の成功を確かめる → 処方の取り出しを待つ
+// → この患者の要約がコピーされたことを確かめる → そのあとで既存の「次へ」(clr) を呼ぶ。どれかが欠けたら切り替えず、その場で失敗を出す（記録の切り替えだけは進まない側）
+const sumAndNext=async()=>{
+  if(sumNextBusyRef.current)return;
+  if(sumRunningRef.current||btnFbBusy("examNext")){sSt("⏳ 処理中です。完了までお待ちください");return}
+  sumNextBusyRef.current=true;
+  const gen0=examGenRef.current;
+  const stage=(s,m)=>btnFbSet("sumNext",s,m);
+  const wait=(ms)=>new Promise(r=>setTimeout(()=>r(null),ms));
+  const fail=(m)=>{stage("err","⚠ "+m+"（切り替えていません）");sSt("⚠ "+m+"。記録はそのままです");return false};
+  stage("run","① 要約中…");
+  sumStageRef.current=(st)=>{if(examGenRef.current!==gen0)return;if(st==="save")stage("run","② 保存中…");else if(st==="copy")stage("run","③ コピー中…")};
+  try{
+    const fin=new Promise(res=>{sumFinishedRef.current=res});
+    if(rsRef.current==="recording")stopSum();else sum();
+    const o=await Promise.race([fin,wait(180000)]);
+    if(!o)return fail("要約が時間内に終わりませんでした");
+    const res=o.res;
+    if(!res)return fail("要約できませんでした");
+    if(o.gen!==gen0||res.gen!==gen0||examGenRef.current!==gen0)return fail("記録が途中で切り替わりました");
+    if(!res.recordId)return fail("保存できませんでした");
+    stage("run","③ 処方を確認中…");
+    const rxOk=await Promise.race([Promise.resolve(res.rxP).then(()=>true,()=>true),wait(30000).then(()=>false)]);
+    if(!rxOk)return fail("処方の取り出しが終わりません");
+    if(examGenRef.current!==gen0)return fail("記録が途中で切り替わりました");
+    let copied=!!res.copied&&lastCopiedRef.current===res.text;
+    if(!copied){stage("run","③ コピー中…");copied=(await copyTextToClipboard(res.text,"要約",{quiet:true}))&&lastCopiedRef.current===res.text}
+    if(!copied)return fail("要約をコピーできませんでした。「📋 要約をコピー」を押してから「次へ」を押してください");
+    if(examGenRef.current!==gen0)return fail("記録が途中で切り替わりました");
+    stage("run","④ 次へ…");
+    await clr();
+    setTimeout(pipBtnUpdate,300);
+    stage("ok","✓ 要約・保存・コピーして次へ進みました");
+    return true;
+  }catch(e){console.error("[sumAndNext]",e);return fail("途中で失敗しました")}
+  finally{sumFinishedRef.current=null;sumStageRef.current=null;sumNextBusyRef.current=false}
+};
 const sumBody=async(tx)=>{if(!tx&&rsRef.current==="recording"){const textBeforeStop=iR.current;stopSum();await new Promise(resolve=>setTimeout(resolve,800));if(!iR.current&&textBeforeStop) iR.current=textBeforeStop;}let t=tx||iR.current;if(!t.trim()){sSt("テキストを入力してください");btnFbSet("sum","err","⚠ 失敗: テキストがありません");return}if(t.trim().length<20){sSt("⚠️ 書き起こしが短すぎます。音声入力を確認してください。");btnFbSet("sum","err","⚠ 失敗: 書き起こしが短すぎます");return}if(t.replace(/[\s\n]/g,"").length<15){sSt("⚠️ 会話内容が少なすぎます。マイクの位置や音量を確認してください。");btnFbSet("sum","err","⚠ 失敗: 会話内容が少なすぎます");return}sumDoneRef.current=false;setSumCopyPrompt(null);sLd(true);setProg(10);btnFbSet("sum","run","要約中…");/* 高速化: 要約直前の自動補正(直列)は廃止。補正は手動✨ボタンで実行 */sSt(csModelLabel(summaryModel)+" で要約中...");try{
 const enhancedPrompt=buildExamPrompt();
 setProg(40);
@@ -4513,7 +4551,7 @@ setProg(40);
 sumInputRef.current=iR.current;
 const r=await fetch("/api/summarize",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:iR.current,mode:summaryModel==="claude"?"claude":"gemini",prompt:enhancedPrompt,model_preference:summaryModel,stream:summaryModel!=="claude"})});
 if(summaryModel==="claude"){
-const d=await r.json();if(sStale())return;if(d.error){sOut("エラー: "+d.error);btnFbSet("sum","err","⚠ 失敗: "+String(d.error).slice(0,40))}else{const g=applyDrugGuard(d.summary);sOut(g.text);if(d.model)setGeminiModel(d.model);setProg(90);sumDoneRef.current=true;btnFbSet("sum","ok","✓ 要約完了");await saveRecord(iR.current,g.text);extractRx(g.text);await autoCopySummary(g.text,`要約完了 ✓ [${d.model||"claude"}]`+drugWarnSuffix(g),`要約完了 [${d.model||"claude"}]`+drugWarnSuffix(g));}
+const d=await r.json();if(sStale())return;if(d.error){sOut("エラー: "+d.error);btnFbSet("sum","err","⚠ 失敗: "+String(d.error).slice(0,40))}else{const g=applyDrugGuard(d.summary);sOut(g.text);if(d.model)setGeminiModel(d.model);setProg(90);sumDoneRef.current=true;btnFbSet("sum","ok","✓ 要約完了");sumStage("save");const recId=await saveRecord(iR.current,g.text);const rxP=extractRx(g.text);sumStage("copy");const copied=await autoCopySummary(g.text,`要約完了 ✓ [${d.model||"claude"}]`+drugWarnSuffix(g),`要約完了 [${d.model||"claude"}]`+drugWarnSuffix(g));sumLastRef.current={gen:sg,text:g.text,recordId:recId,rxP,copied};}
 }else{
 const reader=r.body.getReader();const decoder=new TextDecoder();let buffer="";let finalSummary="";let usedModel="";
 while(true){const{done,value}=await reader.read();if(sStale()){try{reader.cancel()}catch{};return}if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split("\n");buffer=lines.pop()||"";
@@ -4521,7 +4559,7 @@ for(const line of lines){if(!line.startsWith("data: "))continue;try{const json=J
 if(json.error){sOut("エラー: "+json.error);btnFbSet("sum","err","⚠ 失敗: "+String(json.error).slice(0,40));return}
 /* モデルが変わった／サーバーが作り直しを指示した: 前のモデルの本文は字数に関係なく捨てる（record-contamination-fix §2） */if(json.reset||(json.chunk&&json.model&&usedModel&&json.model!==usedModel)){if(finalSummary)logStaleDrop("exam-summary-model-switch",finalSummary.length,{from:usedModel,to:json.model||""});finalSummary="";sOut("");if(json.reset){usedModel="";continue}}
 if(json.chunk){if(!finalSummary){btnFbClear("sum");setExamUsed({model:json.model,primary:json.primary||json.model,running:true,text:""})}/* ストリーミング: 結果欄に文字が流れ始めたら⏳表示を消す */finalSummary+=json.chunk;sOut(finalSummary);if(json.model)usedModel=json.model;setProg(Math.min(85,40+Math.floor(finalSummary.length/10)))}
-if(json.done){const g=applyDrugGuard(finalSummary);sOut(g.text);setGeminiModel(usedModel);setExamUsed({model:json.model||usedModel,primary:json.primary||json.model||usedModel,running:false,text:g.text,finishReason:json.finishReason||""});setProg(90);sumDoneRef.current=true;btnFbSet("sum","ok","✓ 要約完了");await saveRecord(iR.current,g.text);extractRx(g.text);if(examGenRef.current===sg)await autoCopySummary(g.text,`要約完了 ✓ [${usedModel}]`+drugWarnSuffix(g),`要約完了 [${usedModel}]`+drugWarnSuffix(g));}}catch{}}}}
+if(json.done){const g=applyDrugGuard(finalSummary);sOut(g.text);setGeminiModel(usedModel);setExamUsed({model:json.model||usedModel,primary:json.primary||json.model||usedModel,running:false,text:g.text,finishReason:json.finishReason||""});setProg(90);sumDoneRef.current=true;btnFbSet("sum","ok","✓ 要約完了");sumStage("save");const recId=await saveRecord(iR.current,g.text);const rxP=extractRx(g.text);let copied=false;if(examGenRef.current===sg){sumStage("copy");copied=await autoCopySummary(g.text,`要約完了 ✓ [${usedModel}]`+drugWarnSuffix(g),`要約完了 [${usedModel}]`+drugWarnSuffix(g))}sumLastRef.current={gen:sg,text:g.text,recordId:recId,rxP,copied};}}catch{}}}}
 }catch{sSt("エラーが発生しました");btnFbSet("sum","err","⚠ 失敗: 通信エラー")}finally{sLd(false);setProg(0)}};
 // 要約の連打ガード: 実行中は新しい要約を受け付けない（ボタン2連打・ショートカット・音声コマンド共通の入口）
 // 例外: 録音中の要約で最終チャンク到着後に stopSum から呼ばれる sum(ft)（テキスト付き）は、実行中なら完了後に1回だけ実行する。
@@ -4532,7 +4570,10 @@ const sumInputRef=useRef(null);
 const sum=async(tx)=>{
   if(sumRunningRef.current){if(tx){sumPendingRef.current=tx;sumPendingGenRef.current=examGenRef.current}else sSt("⏳ 要約中です。完了までお待ちください");return}
   sumRunningRef.current=true;setSumRunning(true);
+  const myGen=examGenRef.current;sumLastRef.current=null;
   try{await sumBody(tx)}finally{sumRunningRef.current=false;setSumRunning(false)}
+  // 「⚡要約して次へ」が待っていれば、この要約の結果（作った時点の記録の世代つき）を渡す
+  try{const f=sumFinishedRef.current;if(f){sumFinishedRef.current=null;f({gen:myGen,res:sumLastRef.current})}}catch{}
   const p=sumPendingRef.current;
   sumPendingRef.current=null;
   /* 取り違え防止: 待たせていた要約は、待たせた時点と同じ記録のときだけ実行する */
@@ -4789,7 +4830,7 @@ const copyTextToClipboard=(text,label="テキスト",opts={})=>{
   const{doc=document,quiet=false}=opts;
   const t=text==null?"":String(text);
   if(!t){if(!quiet){sSt(`⚠️ コピーする${label}がありません`);btnFbSet("copy","err",`⚠ コピーする${label}がありません`)}return Promise.resolve(false)}
-  const done=()=>{const m=`✓ ${label}をコピーしました（${t.length.toLocaleString()}文字）`;sSt(m);btnFbSet("copy","ok",m);return true};
+  const done=()=>{try{lastCopiedRef.current=t}catch{}const m=`✓ ${label}をコピーしました（${t.length.toLocaleString()}文字）`;sSt(m);btnFbSet("copy","ok",m);return true};
   const legacy=()=>{try{const prev=doc.activeElement;const ta=doc.createElement("textarea");ta.value=t;ta.setAttribute("readonly","");ta.style.cssText="position:fixed;top:0;left:-9999px;opacity:0";doc.body.appendChild(ta);ta.select();const r=doc.execCommand("copy");doc.body.removeChild(ta);try{if(prev&&prev.focus)prev.focus({preventScroll:true})}catch{}return r}catch(e){console.error("[copyText] execCommand error:",e);return false}};
   const fail=(e)=>{console.error("[copyText] コピー失敗:",e);if(!quiet){sSt(`⚠️ ${label}を自動でコピーできませんでした。表示された枠から手動でコピーしてください`);btnFbSet("copy","err","⚠ コピー失敗 → 手動でコピーしてください");setManualCopy({text:t,label})}return false};
   const cb=doc.defaultView&&doc.defaultView.navigator&&doc.defaultView.navigator.clipboard;
@@ -4800,10 +4841,11 @@ const copyTextToClipboard=(text,label="テキスト",opts={})=>{
 // 要約完了後の自動コピー。非同期処理の完了時（ユーザー操作の外）なのでブラウザに拒否されうる。
 // 成否にかかわらず要約欄の上にコピー導線を出す（失敗時は大きな「📋 要約をコピー」ボタン）
 const autoCopySummary=async(text,okMsg,ngMsg)=>{
-  if(!autoCopySum){setSumCopyPrompt({text,ok:false,off:true});sSt(ngMsg);return}
+  if(!autoCopySum){setSumCopyPrompt({text,ok:false,off:true});sSt(ngMsg);return false}
   const ok=await copyTextToClipboard(text,"要約",{quiet:true});
   setSumCopyPrompt({text,ok});
   sSt(ok?okMsg:ngMsg+" ⚠ 自動コピーできませんでした →「📋 要約をコピー」を押してください");
+  return !!ok;
 };
 
 // PiP
@@ -8116,7 +8158,8 @@ const fn=actions[sc.id];if(fn)fn();
 {inp.trim()&&<button onClick={()=>manualClean(inp,(c)=>{sInp(c);iR.current=c},"inp")} disabled={cleaningTx} title="書き起こしを補正（捏造除去・用語補正）" onMouseEnter={e=>showTip(e,"書き起こしを補正（捏造除去・用語補正）")} onMouseLeave={hideTip} style={{padding:"10px 14px",borderRadius:14,border:"1px solid #ddd6fe",background:"#f5f3ff",fontSize:14,fontWeight:600,color:"#7c3aed",fontFamily:"inherit",cursor:cleaningTx?"wait":"pointer",whiteSpace:"nowrap",height:mob?44:undefined}}>{cleaningTx?(cleanProg&&cleanProg.total>1?`⏳${cleanProg.cur}/${cleanProg.total}`:"⏳"):"✨補正"}</button>}{undoCleanBtn("inp")}<BtnFb k="clean:inp"/>
 <button onClick={()=>{if((inp.trim()||out.trim())&&!window.confirm("書き起こし・要約を保存せずに破棄します。よろしいですか？"))return;saveUndo();bumpExamGen();sInp("");sOut("");sSt("クリアしました")}} title="書き起こし・要約を破棄してクリア" onMouseEnter={e=>showTip(e,"書き起こし・要約を破棄してクリア")} onMouseLeave={hideTip} style={{padding:"10px 16px",borderRadius:14,border:`1px solid ${C.g200}`,background:C.w,fontSize:14,fontWeight:600,color:C.g500,fontFamily:"inherit",cursor:"pointer",minWidth:44,whiteSpace:"nowrap",height:mob?44:undefined}}>🗑</button>
 <button onClick={undo} title="要約を元に戻す" onMouseEnter={e=>showTip(e,"要約を元に戻す")} onMouseLeave={hideTip} style={{padding:"10px 14px",borderRadius:14,border:`1px solid ${C.g200}`,background:C.w,fontSize:14,fontWeight:600,color:C.g500,fontFamily:"inherit",cursor:"pointer",opacity:undoRef.current?1:.35,minWidth:44,whiteSpace:"nowrap",height:mob?44:undefined}}>↩</button>
-<button onClick={()=>{clr();setTimeout(pipBtnUpdate,300)}} disabled={btnFbBusy("examNext")} title="次の患者へ" onMouseEnter={e=>showTip(e,"次の患者へ")} onMouseLeave={hideTip} style={{padding:"10px 20px",borderRadius:14,border:`2px solid ${C.p}`,background:btnFbBusy("examNext")?C.g100:C.w,fontSize:14,fontWeight:700,color:C.pD,fontFamily:"inherit",cursor:btnFbBusy("examNext")?"wait":"pointer",minWidth:80,whiteSpace:"nowrap",boxShadow:"0 3px 10px rgba(0,0,0,.15), 0 1px 3px rgba(0,0,0,.1)",height:mob?44:undefined,opacity:btnFbBusy("examNext")?0.6:1}}>次へ ▶</button><BtnFb k="examNext"/></div>
+<button data-sum-next="1" onClick={()=>{sumAndNext()}} disabled={btnFbBusy("sumNext")||btnFbBusy("examNext")||ld||sumRunning||(!inp.trim()&&rs!=="recording")} title="録音を止めて要約し、保存とコピーが済んでから次の患者へ" onMouseEnter={e=>showTip(e,"録音を止めて要約 → 保存 → コピー → 次の患者へ")} onMouseLeave={hideTip} style={{padding:"10px 14px",borderRadius:14,border:"2px solid #d97706",background:btnFbBusy("sumNext")?C.g100:"#fff7ed",fontSize:14,fontWeight:700,color:"#b45309",fontFamily:"inherit",cursor:btnFbBusy("sumNext")?"wait":"pointer",whiteSpace:"nowrap",marginLeft:mob?0:10,marginRight:mob?0:10,height:mob?44:undefined,opacity:(btnFbBusy("sumNext")||(!inp.trim()&&rs!=="recording"))?0.6:1}}>{btnFbBusy("sumNext")?"⏳ 要約して次へ…":"⚡要約して次へ"}</button><BtnFb k="sumNext"/>
+<button onClick={()=>{clr();setTimeout(pipBtnUpdate,300)}} disabled={btnFbBusy("examNext")||btnFbBusy("sumNext")} title="次の患者へ" onMouseEnter={e=>showTip(e,"次の患者へ")} onMouseLeave={hideTip} style={{padding:"10px 20px",borderRadius:14,border:`2px solid ${C.p}`,background:btnFbBusy("examNext")?C.g100:C.w,fontSize:14,fontWeight:700,color:C.pD,fontFamily:"inherit",cursor:btnFbBusy("examNext")?"wait":"pointer",minWidth:80,whiteSpace:"nowrap",boxShadow:"0 3px 10px rgba(0,0,0,.15), 0 1px 3px rgba(0,0,0,.1)",height:mob?44:undefined,opacity:btnFbBusy("examNext")?0.6:1}}>次へ ▶</button><BtnFb k="examNext"/></div>
 {ld&&<div style={{width:"100%",height:6,borderRadius:3,background:"rgba(160,220,100,0.2)",marginTop:8,marginBottom:8,overflow:"hidden"}}><div style={{width:`${prog}%`,height:"100%",background:"linear-gradient(90deg,#5a9040,#8ac060)",borderRadius:3,transition:"width 0.4s ease"}}/></div>}
 <div style={{display:"flex",gap:12,marginBottom:12,flexDirection:mob?"column":"row"}}>
 {/* 左カラム: 書き起こし */}
