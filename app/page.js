@@ -7,6 +7,7 @@ import { toClipboardText, attachPlainTextCopy } from "./lib/clipboard-plain";
 import { saveTranscriptSession, deleteTranscriptSession, getRecoverableSessions, genSessionId } from "./lib/transcript-autosave";
 import { isDangerousCorrection, isDangerousNoisePattern } from "./lib/dangerous-correction";
 import { markUngroundedDrugs, DRUG_NAME_PROMPT_RULES } from "./lib/drug-guard";
+import { sumNextDecision } from "./lib/sum-next-decision";
 import { filterNoiseCore, repeatChunkCheck, REPEAT_CHUNK_WINDOW } from "./lib/noise-filter";
 import { COMMON_PRIMARY_MODEL, COMMON_PRIMARY_LABEL, EXAM_PRIMARY_LABEL, chainLabel, friendlyModelError, modelLabel, modelShortLabel } from "./lib/model-labels";
 import { EXAM_COMPARE_MODELS, EXACT_PREFIX } from "./lib/gemini-models";
@@ -4532,10 +4533,20 @@ const sumAndNext=async()=>{
     const rxOk=await Promise.race([Promise.resolve(res.rxP).then(()=>true,()=>true),wait(30000).then(()=>false)]);
     if(!rxOk)return fail("処方の取り出しが終わりません");
     if(examGenRef.current!==gen0)return fail("記録が途中で切り替わりました");
-    let copied=!!res.copied&&lastCopiedRef.current===res.text;
-    if(!copied){stage("run","③ コピー中…");copied=(await copyTextToClipboard(res.text,"要約",{quiet:true}))&&lastCopiedRef.current===res.text}
-    if(!copied)return fail("要約をコピーできませんでした。「📋 要約をコピー」を押してから「次へ」を押してください");
-    if(examGenRef.current!==gen0)return fail("記録が途中で切り替わりました");
+    // コピー: 自動コピーが失敗していたら 1 回だけ試し直す。判定は sumNextDecision（中身が違えば止める・失敗なら小窓で院長に任せる）
+    let copied=!!res.copied;
+    if(!copied){stage("run","③ コピー中…");copied=!!(await copyTextToClipboard(res.text,"要約",{quiet:true}))}
+    const dec=sumNextDecision({gen0,curGen:examGenRef.current,resGen:res.gen,recordId:res.recordId,copied,lastCopied:lastCopiedRef.current,text:res.text});
+    if(dec.reason==="gen")return fail("記録が途中で切り替わりました");
+    if(dec.reason==="copy-mismatch")return fail("コピーの中身がこの患者の要約と一致しません");
+    if(dec.reason==="copy-failed"){
+      // 要約は保存済み（履歴からもコピーし直せる）。手動コピーの小窓を出し、院長が「コピーしたので次へ」を押したときだけ切り替える
+      setManualCopy({text:res.text,label:"要約",nextGen:gen0});
+      stage("err","⚠ コピーできませんでした。手動でコピーしてください（まだ切り替えていません）");
+      sSt("⚠ 要約は保存済みです。コピーできなかったので、小窓から手動でコピーしてください");
+      return false;
+    }
+    if(!dec.go)return fail("保存できませんでした");
     stage("run","④ 次へ…");
     await clr();
     setTimeout(pipBtnUpdate,300);
@@ -4957,6 +4968,7 @@ const globalOverlays=(<>
 <div style={{display:"flex",justifyContent:"flex-end",gap:6}}>
 <button onClick={()=>{const m=manualCopy;setManualCopy(null);copyTextToClipboard(m.text,m.label)}} style={{padding:"6px 14px",borderRadius:8,border:`1px solid ${C.g200}`,background:C.w,fontSize:12,fontWeight:700,color:C.pD,fontFamily:"inherit",cursor:"pointer"}}>もう一度コピーを試す</button>
 <button onClick={()=>{setManualCopy(null);btnFbClear("copy")}} style={{padding:"6px 14px",borderRadius:8,border:"none",background:C.p,color:C.w,fontSize:12,fontWeight:700,fontFamily:"inherit",cursor:"pointer"}}>閉じる</button>
+{manualCopy.nextGen!=null&&<button data-copied-next="1" onClick={async()=>{const m=manualCopy;setManualCopy(null);btnFbClear("copy");/* 「⚡要約して次へ」でコピーだけ失敗したとき: 院長が押したときだけ切り替える。記録が変わっていたら切り替えない */if(examGenRef.current!==m.nextGen){btnFbSet("sumNext","err","⚠ 記録が変わっていたので切り替えていません");return}try{btnFbSet("sumNext","run","④ 次へ…");await clr();setTimeout(pipBtnUpdate,300);btnFbSet("sumNext","ok","✓ 次へ進みました")}catch(e){console.error("[copied-next]",e);btnFbSet("sumNext","err","⚠ 切り替えに失敗しました")}}} style={{padding:"6px 14px",borderRadius:8,border:"2px solid #d97706",background:"#fff7ed",color:"#b45309",fontSize:12,fontWeight:700,fontFamily:"inherit",cursor:"pointer"}}>コピーしたので次へ ▶</button>}
 </div></div></div>}
 </>);
 const overlayRootRef=useRef(null);

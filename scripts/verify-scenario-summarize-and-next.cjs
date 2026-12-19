@@ -7,6 +7,8 @@
 // 3. 保存を失敗させる → 切り替わらない
 // 4. 連打 → 要約も保存も 1 回だけ
 // 5. 録音していない状態（手入力）で押す → 要約して切り替わる
+// 6. コピーを失敗させる → 手動コピーの小窓。「コピーしたので次へ」を押すまで切り替わらない（6b: 閉じただけでは切り替わらない）
+//    コピーの中身が別の要約のときに止まることは scripts/verify-sum-next-decision.mjs で確かめる（画面からは作れない）
 let pw;
 try { pw = require("playwright"); }
 catch { pw = require("/Users/tpjatpja/.npm/_npx/e41f203b7505f1fb/node_modules/playwright"); }
@@ -16,13 +18,15 @@ function assert(cond, msg) { if (!cond) throw new Error("ASSERT FAILED: " + msg)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SUMMARY = "# 体部湿疹\nS）腕のかゆみ\nO）紅斑\nA）湿疹\nP）外用継続";
 
-async function setup(browser, { sumFail = false, saveFail = false } = {}) {
+async function setup(browser, { sumFail = false, saveFail = false, copyFail = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 950 }, permissions: ["microphone"] });
   const ev = { sumCalls: 0, sumDone: [], inserts: [], rxDone: [], logs: [] };
+  if (copyFail) await ctx.addInitScript(() => { window.__copyFail = true; });
   await ctx.addInitScript(() => {
     window.__clip = [];
+    if (window.__copyFail) { try { document.execCommand = () => false; } catch {} }
     window.__switchAt = null;
-    try { Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t) => { window.__clip.push({ t: String(t), at: Date.now() }); }, readText: async () => "" } }); } catch {}
+    try { Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t) => { if (window.__copyFail) throw new DOMException("検証のための拒否", "NotAllowedError"); window.__clip.push({ t: String(t), at: Date.now() }); }, readText: async () => "" } }); } catch {}
   });
   await ctx.route(/\/rest\/v1\//, async (r) => {
     const m = r.request().method();
@@ -147,6 +151,42 @@ async function setup(browser, { sumFail = false, saveFail = false } = {}) {
     await t.page.waitForTimeout(9000);
     assert((await t.page.evaluate(() => window.__switchAt)) && (await t.ta.inputValue()) === "", "要約して切り替わる");
     assert(t.ev.inserts.length === 1 && String(t.ev.inserts[0].output_text).includes("体部湿疹"), "要約付きで 1 回保存");
+    assert(t.pageErrors.length === 0, "pageerror ゼロ");
+    await t.ctx.close();
+  }
+
+  console.log("6. コピーを失敗させる（summarize-next-adjust §1）");
+  {
+    const t = await setup(browser, { copyFail: true });
+    await t.fill("腕のかゆみが二週間続いています。夜に強くなります。前回の塗り薬は効きました。");
+    await t.btn.click();
+    const box = t.page.locator("[data-manual-copy]");
+    await box.waitFor({ timeout: 15000 });
+    assert((await box.innerText()).includes("自動でコピーできませんでした") && (await box.locator("textarea").inputValue()).includes("体部湿疹"), "手動コピーの小窓が出る（中身はこの患者の要約）");
+    assert(t.ev.inserts.length === 1 && String(t.ev.inserts[0].output_text).includes("体部湿疹"), "要約は保存済み");
+    await t.page.waitForTimeout(5000);
+    assert((await t.ta.inputValue()) !== "", "「コピーしたので次へ」を押すまでは切り替わらない");
+    const fb = await t.page.evaluate(() => { const b = document.querySelector("[data-sum-next]"); const f = b && b.nextElementSibling; return f ? f.textContent : ""; });
+    console.log("   表示:", fb);
+    assert(fb.includes("まだ切り替えていません"), "切り替えていないことが画面に出る");
+    await t.page.locator("[data-copied-next]").click();
+    await t.page.waitForTimeout(1500);
+    assert((await t.ta.inputValue()) === "" && (await box.count()) === 0, "押すと切り替わる");
+    assert(t.ev.inserts.length === 1, "切り替えで重複保存しない");
+    assert(t.pageErrors.length === 0, "pageerror ゼロ" + (t.pageErrors.length ? ": " + t.pageErrors.join(" | ") : ""));
+    await t.ctx.close();
+  }
+
+  console.log("6b. コピー失敗の小窓を閉じた（押さなかった）");
+  {
+    const t = await setup(browser, { copyFail: true });
+    await t.fill("腕のかゆみが二週間続いています。夜に強くなります。前回の塗り薬は効きました。");
+    await t.btn.click();
+    const box = t.page.locator("[data-manual-copy]");
+    await box.waitFor({ timeout: 15000 });
+    await box.getByRole("button", { name: "閉じる" }).click();
+    await t.page.waitForTimeout(3000);
+    assert((await t.ta.inputValue()) !== "", "閉じただけでは切り替わらない");
     assert(t.pageErrors.length === 0, "pageerror ゼロ");
     await t.ctx.close();
   }
