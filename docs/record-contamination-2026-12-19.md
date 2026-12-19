@@ -185,3 +185,17 @@
 select date(created_at at time zone 'Asia/Tokyo') d, count(*) from api_usage_logs
  where context='exam-next-while-recording' and created_at >= '2026-12-20' group by 1 order by 1;
 ```
+
+## 「⚡要約して次へ」の調整（summarize-next-adjust・2026-12-20）
+- **§1 コピーの失敗（5dcd4f0）**: 要約と保存が成功していれば、コピーの失敗だけでは止めっぱなしにしない。
+  - 手動コピーの小窓（06563dc）に「コピーしたので次へ ▶」を出し、院長が押したときだけ切り替える。閉じただけでは切り替えない。
+  - コピーは成功したのに中身がこの要約でないときは止める。判定は `app/lib/sum-next-decision.js`、単体テストは `scripts/verify-sum-next-decision.mjs`（8 件）。
+  - 画面からこの食い違いは作れない（§2 で処方を待たなくなり、隙間がなくなった）。
+- **§2 処方の取り出し（f544b02）**: 待たずに切り替える。
+  - 結果は、保存した記録の id で `records.rx_items`（jsonb・追加だけの列・`supabase/migrations/add_records_rx_items.sql`・2026-12-20 本番に適用）に書く。
+  - 画面の記録が別なら、画面には出さない。
+  - 書き戻せなかったときだけ捨てる。利用ログは `exam-rx-late`、書き戻せたときは `exam-rx-late-written`。どちらも件数だけで本文は残さない。
+  - ふつうの ⚡要約でも、処方はその記録に書く（今までは画面だけ）。
+  - 履歴の画面には、まだ rx_items を出していない。
+- 実測（モック・処方を 6 秒遅らせた）: 切り替え 3.16 秒 → 処方が返る 9.15 秒（切り替えの 5.99 秒あと）。そのあと前の患者の記録（id）にだけ書き戻され、次の患者の画面には出なかった。
+- 一人目の処方が二人目より遅れて返った場合も、それぞれの記録に入り、画面には二人目の分だけが出た。
