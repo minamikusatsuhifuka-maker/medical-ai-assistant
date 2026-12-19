@@ -42,7 +42,8 @@ ${text.substring(0, 5000)}`;
 
     const requestBody = JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.2, maxOutputTokens: 3000 },
+      // 2026-12-19（gemini-helium §2）: 3000 → 5000。Helium(low) の実測で思考 1521＋本文 252＝上限の 59% を使った回があった（思考は回ごとにばらつく）
+      generationConfig: { temperature: 0.2, maxOutputTokens: 5000 },
     });
 
     let data, usedModel;

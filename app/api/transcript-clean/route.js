@@ -46,7 +46,9 @@ async function callGemini(model, text) {
     body: JSON.stringify({
       contents: [{ parts: [{ text: CLEAN_PROMPT + "\n\n" + text }] }],
       // 補正なので低温度。出力は素のテキスト（枠固定JSONではない）。
-      generationConfig: applyThinking({ temperature: 0.1, maxOutputTokens: 8192 }, model),
+      // 2026-12-19（gemini-helium §2）: 8192 → 16384。補正は書き起こしをほぼそのまま出し直すので本文が長く、
+      //   Helium(low) の実測で 3163 字の書き起こしに思考 2835＋本文 1562＝上限の 54%。長い診察だと上限に届くため広げた。
+      generationConfig: applyThinking({ temperature: 0.1, maxOutputTokens: 16384 }, model),
     }),
   });
   if (!res.ok) throw new Error(`${model}: HTTP ${res.status}`);
