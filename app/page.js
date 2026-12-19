@@ -4450,15 +4450,19 @@ const pause=()=>{if(cR.current)clearInterval(cR.current);if(mR.current&&mR.curre
 const resume=()=>{if(!msR.current)return;sRS("recording");sSt("録音中");if(mR_save.current&&mR_save.current.state==="paused")mR_save.current.resume();else if(!mR_save.current)mR_save.current=startSaveMR(msR.current);const m=cMR(msR.current);m.start();mR.current=m;cR.current=setInterval(()=>{if(mR.current&&mR.current.state==="recording"){mR.current.stop();setTimeout(()=>{if(mR.current!==null){const m2=cMR(msR.current);m2.start();mR.current=m2}},100)}},10000)};
 // 処方リスト抽出は最新の要約の分だけ反映する（古い応答が後から届いても上書きしない）
 const rxSeqRef=useRef(0);
-const extractRx=async(summaryText)=>{
+// recordId: この要約を保存した記録。結果はまずその記録（records.rx_items）に書く。画面に出すのは、画面の記録がまだ同じときだけ（summarize-next-adjust §2）
+const extractRx=async(summaryText,recordId)=>{
 if(!summaryText||!summaryText.trim())return;
 const seq=++rxSeqRef.current;const rg=examGenRef.current;
 setRxLd(true);
 try{
 const r=await fetch("/api/extract-rx",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:summaryText})});
 const d=await r.json();
-if(seq!==rxSeqRef.current)return;
-if(examGenRef.current!==rg){logStaleDrop("exam-rx-late",(d.items||[]).length,{room:rid});setRxLd(false);return}
+const items=Array.isArray(d&&d.items)?d.items:[];
+let wrote=false;
+if(recordId&&supabase&&r.ok&&!(d&&d.error)){try{const{error}=await supabase.from("records").update({rx_items:items}).eq("id",recordId);if(error)throw error;wrote=true}catch(e){console.warn("[extractRx] 記録への書き戻しに失敗:",e)}}
+const late=seq!==rxSeqRef.current||examGenRef.current!==rg;
+if(late){/* 画面は別の記録: 出さない。書き戻せたら記録だけ、書き戻せなければ捨てる（本文は残さず件数だけ） */logStaleDrop(wrote?"exam-rx-late-written":"exam-rx-late",items.length,{room:rid});if(seq===rxSeqRef.current)setRxLd(false);return}
 if(d.items&&d.items.length>0){setRxItems(d.items);setRxOpen(true)}
 else{setRxItems([])}
 }catch{if(seq===rxSeqRef.current)setRxItems([])}
@@ -4508,8 +4512,8 @@ const drugWarnSuffix=(g)=>g.flagged.length?` ⚠書き起こしに無い薬剤�
 const examTextGuard=(t,fbKey)=>{if(!t.trim()){sSt("テキストを入力してください");btnFbSet(fbKey,"err","⚠ 失敗: テキストがありません");return false}if(t.trim().length<20){sSt("⚠️ 書き起こしが短すぎます。音声入力を確認してください。");btnFbSet(fbKey,"err","⚠ 失敗: 書き起こしが短すぎます");return false}if(t.replace(/[\s\n]/g,"").length<15){sSt("⚠️ 会話内容が少なすぎます。マイクの位置や音量を確認してください。");btnFbSet(fbKey,"err","⚠ 失敗: 会話内容が少なすぎます");return false}return true};
 
 const sumStage=(st)=>{try{sumStageRef.current&&sumStageRef.current(st)}catch{}};
-// ⚡要約して次へ（summarize-and-next-button）: 録音を止める（⚡要約と同じ stopSum）→ 要約 → 保存の成功を確かめる → 処方の取り出しを待つ
-// → この患者の要約がコピーされたことを確かめる → そのあとで既存の「次へ」(clr) を呼ぶ。どれかが欠けたら切り替えず、その場で失敗を出す（記録の切り替えだけは進まない側）
+// ⚡要約して次へ（summarize-and-next-button）: 録音を止める（⚡要約と同じ stopSum）→ 要約 → 保存の成功を確かめる
+// → この患者の要約がコピーされたことを確かめる → そのあとで既存の「次へ」(clr) を呼ぶ（処方の取り出しは待たない・遅れた結果は記録に書き戻す）。どれかが欠けたら切り替えず、その場で失敗を出す（記録の切り替えだけは進まない側）
 const sumAndNext=async()=>{
   if(sumNextBusyRef.current)return;
   if(sumRunningRef.current||btnFbBusy("examNext")){sSt("⏳ 処理中です。完了までお待ちください");return}
@@ -4529,10 +4533,7 @@ const sumAndNext=async()=>{
     if(!res)return fail("要約できませんでした");
     if(o.gen!==gen0||res.gen!==gen0||examGenRef.current!==gen0)return fail("記録が途中で切り替わりました");
     if(!res.recordId)return fail("保存できませんでした");
-    stage("run","③ 処方を確認中…");
-    const rxOk=await Promise.race([Promise.resolve(res.rxP).then(()=>true,()=>true),wait(30000).then(()=>false)]);
-    if(!rxOk)return fail("処方の取り出しが終わりません");
-    if(examGenRef.current!==gen0)return fail("記録が途中で切り替わりました");
+    /* 処方の取り出しは待たない（summarize-next-adjust §2）。遅れて返った結果は extractRx が保存済みの記録に書き戻し、画面には出さない */
     // コピー: 自動コピーが失敗していたら 1 回だけ試し直す。判定は sumNextDecision（中身が違えば止める・失敗なら小窓で院長に任せる）
     let copied=!!res.copied;
     if(!copied){stage("run","③ コピー中…");copied=!!(await copyTextToClipboard(res.text,"要約",{quiet:true}))}
@@ -4562,7 +4563,7 @@ setProg(40);
 sumInputRef.current=iR.current;
 const r=await fetch("/api/summarize",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:iR.current,mode:summaryModel==="claude"?"claude":"gemini",prompt:enhancedPrompt,model_preference:summaryModel,stream:summaryModel!=="claude"})});
 if(summaryModel==="claude"){
-const d=await r.json();if(sStale())return;if(d.error){sOut("エラー: "+d.error);btnFbSet("sum","err","⚠ 失敗: "+String(d.error).slice(0,40))}else{const g=applyDrugGuard(d.summary);sOut(g.text);if(d.model)setGeminiModel(d.model);setProg(90);sumDoneRef.current=true;btnFbSet("sum","ok","✓ 要約完了");sumStage("save");const recId=await saveRecord(iR.current,g.text);const rxP=extractRx(g.text);sumStage("copy");const copied=await autoCopySummary(g.text,`要約完了 ✓ [${d.model||"claude"}]`+drugWarnSuffix(g),`要約完了 [${d.model||"claude"}]`+drugWarnSuffix(g));sumLastRef.current={gen:sg,text:g.text,recordId:recId,rxP,copied};}
+const d=await r.json();if(sStale())return;if(d.error){sOut("エラー: "+d.error);btnFbSet("sum","err","⚠ 失敗: "+String(d.error).slice(0,40))}else{const g=applyDrugGuard(d.summary);sOut(g.text);if(d.model)setGeminiModel(d.model);setProg(90);sumDoneRef.current=true;btnFbSet("sum","ok","✓ 要約完了");sumStage("save");const recId=await saveRecord(iR.current,g.text);const rxP=extractRx(g.text,recId);sumStage("copy");const copied=await autoCopySummary(g.text,`要約完了 ✓ [${d.model||"claude"}]`+drugWarnSuffix(g),`要約完了 [${d.model||"claude"}]`+drugWarnSuffix(g));sumLastRef.current={gen:sg,text:g.text,recordId:recId,rxP,copied};}
 }else{
 const reader=r.body.getReader();const decoder=new TextDecoder();let buffer="";let finalSummary="";let usedModel="";
 while(true){const{done,value}=await reader.read();if(sStale()){try{reader.cancel()}catch{};return}if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split("\n");buffer=lines.pop()||"";
@@ -4570,7 +4571,7 @@ for(const line of lines){if(!line.startsWith("data: "))continue;try{const json=J
 if(json.error){sOut("エラー: "+json.error);btnFbSet("sum","err","⚠ 失敗: "+String(json.error).slice(0,40));return}
 /* モデルが変わった／サーバーが作り直しを指示した: 前のモデルの本文は字数に関係なく捨てる（record-contamination-fix §2） */if(json.reset||(json.chunk&&json.model&&usedModel&&json.model!==usedModel)){if(finalSummary)logStaleDrop("exam-summary-model-switch",finalSummary.length,{from:usedModel,to:json.model||""});finalSummary="";sOut("");if(json.reset){usedModel="";continue}}
 if(json.chunk){if(!finalSummary){btnFbClear("sum");setExamUsed({model:json.model,primary:json.primary||json.model,running:true,text:""})}/* ストリーミング: 結果欄に文字が流れ始めたら⏳表示を消す */finalSummary+=json.chunk;sOut(finalSummary);if(json.model)usedModel=json.model;setProg(Math.min(85,40+Math.floor(finalSummary.length/10)))}
-if(json.done){const g=applyDrugGuard(finalSummary);sOut(g.text);setGeminiModel(usedModel);setExamUsed({model:json.model||usedModel,primary:json.primary||json.model||usedModel,running:false,text:g.text,finishReason:json.finishReason||""});setProg(90);sumDoneRef.current=true;btnFbSet("sum","ok","✓ 要約完了");sumStage("save");const recId=await saveRecord(iR.current,g.text);const rxP=extractRx(g.text);let copied=false;if(examGenRef.current===sg){sumStage("copy");copied=await autoCopySummary(g.text,`要約完了 ✓ [${usedModel}]`+drugWarnSuffix(g),`要約完了 [${usedModel}]`+drugWarnSuffix(g))}sumLastRef.current={gen:sg,text:g.text,recordId:recId,rxP,copied};}}catch{}}}}
+if(json.done){const g=applyDrugGuard(finalSummary);sOut(g.text);setGeminiModel(usedModel);setExamUsed({model:json.model||usedModel,primary:json.primary||json.model||usedModel,running:false,text:g.text,finishReason:json.finishReason||""});setProg(90);sumDoneRef.current=true;btnFbSet("sum","ok","✓ 要約完了");sumStage("save");const recId=await saveRecord(iR.current,g.text);const rxP=extractRx(g.text,recId);let copied=false;if(examGenRef.current===sg){sumStage("copy");copied=await autoCopySummary(g.text,`要約完了 ✓ [${usedModel}]`+drugWarnSuffix(g),`要約完了 [${usedModel}]`+drugWarnSuffix(g))}sumLastRef.current={gen:sg,text:g.text,recordId:recId,rxP,copied};}}catch{}}}}
 }catch{sSt("エラーが発生しました");btnFbSet("sum","err","⚠ 失敗: 通信エラー")}finally{sLd(false);setProg(0)}};
 // 要約の連打ガード: 実行中は新しい要約を受け付けない（ボタン2連打・ショートカット・音声コマンド共通の入口）
 // 例外: 録音中の要約で最終チャンク到着後に stopSum から呼ばれる sum(ft)（テキスト付き）は、実行中なら完了後に1回だけ実行する。
@@ -4658,8 +4659,8 @@ const adoptAbSum=async(key)=>{
   sumDoneRef.current=true;
   setAbSum(null);
   btnFbSet("sum","ok","✓ 要約完了");
-  await saveRecord(iR.current,g.text);
-  extractRx(g.text);
+  const recId=await saveRecord(iR.current,g.text);
+  extractRx(g.text,recId);
   await autoCopySummary(g.text,`要約完了 ✓ [${r.model||key}]`+drugWarnSuffix(g),`要約完了 [${r.model||key}]`+drugWarnSuffix(g));
 };
 const stopSum=()=>{/* 取り違え防止: 最終チャンクは押した時点の記録のもの */const ssGen=examGenRef.current;const ssStraddle=examGenAtRef.current>=(examChunkFromRef.current||0);const ssStale=()=>examGenRef.current!==ssGen;clearInterval(cR.current);if(audioChunkTimer.current){clearInterval(audioChunkTimer.current);audioChunkTimer.current=null}if(mR.current&&mR.current.state==="recording"){const cr2=mR.current;cr2.ondataavailable=async(e)=>{if(e.data.size>0){/* 最終チャンク: ゲート・無音判定を通さず送るため各段にも数える（送信だけ増えて録音とずれていた） */bumpDiag("rec");bumpDiag("lv");bumpDiag("sil");noteDiagMR(cr2,e.data.size);const f=new FormData();f.append("audio",e.data,"audio.webm");try{const endpoint=(asrEngine==="avalon"&&!isIOSDevice)?"/api/transcribe-avalon":asrEngine==="qwen"?"/api/transcribe-qwen":asrEngine==="gemini"?"/api/transcribe-gemini":"/api/transcribe";bumpDiag("sent");const r=await fetch(endpoint,{method:"POST",body:f});if(r.ok)bumpDiag("ok");else{bumpDiag("err");setDiagErr("HTTP "+r.status)}const d=await r.json();if(r.ok)setDiagLastLen(((d&&d.text)||"").length);if(asrEngine==="avalon"){if(d&&d.fallback){setAvalonFellBack(true);setAvalonFellBackReason(d.avalonError||"")}else if(d&&!d.fallback){setAvalonFellBack(false);setAvalonFellBackReason("")}}if(endpoint==="/api/transcribe"){fetch("/api/log-usage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({route:"/api/transcribe",model:"whisper-1",context:"transcribe-final",duration_seconds:Math.min(10,Math.max(1,Math.round(e.data.size/16000))),request_meta:{blob_size:e.data.size,text_length:(d.text||"").length,room:rid,final:true}})}).catch(()=>{});}if(ssStale()){logStaleDrop("exam-final-late",((d&&d.text)||"").trim().length,{room:rid,after_ms:Date.now()-examGenAtRef.current});return}if(d.text&&d.text.trim()&&ssStraddle){logStaleDrop("exam-final-straddle",d.text.trim().length,{room:rid});sum();return}if(d.text&&d.text.trim()){const noise=filterTranscriptNoise(d.text.trim());const ft=foldAccum(iR.current+(iR.current?"\n":"")+(noise?applyDict(noise):""));sInp(ft);setTimeout(()=>{if(!ssStale())sum(ft)},300)}else{sum()}}catch{if(!ssStale())sum()}}else{if(!ssStale())sum()}};cr2.stop()}else{sum()}mR.current=null;if(mR_save.current&&mR_save.current.state!=="inactive")mR_save.current.stop();mR_save.current=null;xAM();sRS("inactive")};
