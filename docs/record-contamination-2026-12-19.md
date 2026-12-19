@@ -111,3 +111,6 @@
 | Thank you so much for watching | 残る／残る | 消える／消える |
 | この動画を見てください・LINE登録してください・見ていただいてありがとうございます | 残る／残る | 残る／残る |
 
+
+## 次にプロンプトを直すときの対象（record-contamination-fix §4・今回は直していない）
+- Hydrogen の「言っていない病名」2 回（蕁麻疹 1・脱毛症 1。`docs/gemini-helium-2026-12-19.md` §1 追記）。0 ではない。
