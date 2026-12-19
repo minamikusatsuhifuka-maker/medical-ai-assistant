@@ -58,13 +58,13 @@ async function setup(browser, { sumFail = false, saveFail = false } = {}) {
   const ta = page.locator('textarea[placeholder*="録音ボタン"]').first();
   await ta.waitFor({ timeout: 30000 });
   const rec = page.locator('button[title="録音開始 / 停止"]').first();
-  const startRec = async () => { for (let i = 0; i < 10; i++) { await rec.click(); await page.waitForTimeout(1500); if (await page.getByText(/録音中/).count()) return; } throw new Error("録音が始まらない"); };
+  const startRec = async () => { for (let i = 0; i < 6; i++) { await rec.click(); /* 始まるのが遅いときにもう一度押すと止めてしまうので、押したら最大 6 秒待つ */ for (let j = 0; j < 30; j++) { await page.waitForTimeout(200); if (await page.getByText(/録音中/).count()) return; } } throw new Error("録音が始まらない"); };
   const btn = page.locator("[data-sum-next]");
   // 切り替わった瞬間（書き起こし欄が空になった時刻）を記録する
   const watchSwitch = () => page.evaluate(() => { const ta = document.querySelector('textarea[placeholder*="録音ボタン"]'); const id = setInterval(() => { if (ta && ta.value === "" && !window.__switchAt) { window.__switchAt = Date.now(); clearInterval(id); } }, 20); });
   const clip = () => page.evaluate(() => window.__clip);
   // 本番は画面の準備（hydration）が遅く、早く入れた文字が消えることがある。ボタンが押せるまで入れ直す
-  const fill = async (text) => { for (let i = 0; i < 20; i++) { await ta.fill(text); await page.waitForTimeout(500); if ((await ta.inputValue()) === text && !(await btn.isDisabled())) return; } throw new Error("入力が反映されない: 欄 " + (await ta.inputValue()).length + " 字・ボタン " + (await btn.isDisabled() ? "押せない " : "押せる ") + JSON.stringify(await page.evaluate(() => { const b = document.querySelector("[data-sum-next]"); return b && b.nextElementSibling ? b.nextElementSibling.textContent : ""; }))); };
+  const fill = async (text) => { for (let i = 0; i < 20; i++) { await ta.fill(""); await ta.fill(text); /* 同じ文字を入れ直しても React は変化と見ないので、いったん空にする */ await page.waitForTimeout(500); if ((await ta.inputValue()) === text && !(await btn.isDisabled())) return; } throw new Error("入力が反映されない: 欄 " + (await ta.inputValue()).length + " 字・ボタン " + (await btn.isDisabled() ? "押せない " : "押せる ") + JSON.stringify(await page.evaluate(() => { const b = document.querySelector("[data-sum-next]"); const sb = [...document.querySelectorAll("button[title=\"AIで要約する\"]")].pop(); const nx = [...document.querySelectorAll("button[title=\"次の患者へ\"]")].pop(); return (b && b.nextElementSibling ? b.nextElementSibling.textContent : "") + "｜要約ボタン " + (sb && sb.disabled) + "｜次へ " + (nx && nx.disabled) + "｜" + document.body.innerText.slice(0, 0); }))); };
   return { ctx, page, ta, rec, startRec, btn, ev, pageErrors, watchSwitch, clip, fill, nT: () => nT };
 }
 
