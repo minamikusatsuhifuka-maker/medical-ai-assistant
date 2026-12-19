@@ -1,8 +1,9 @@
-// 検証シナリオ: 診察の要約の比較を 3 列（3.6 / 3.8 / 4 Hydrogen）に（指示書 three-way-compare・2026-11-15）。実ブラウザ・API は本物
-//   mode=all  … ボタンは「⚖ 3.6/3.8/4 比較」、3 列とも生成・金額の表示、比較だけでは extract-rx 0 回・records 0 件、
-//               2 列目（3.8）を採用 → 要約欄がその列の本文・extract-rx 1 回・records の保存 1 回（モック）、
+// 2026-12-19: 3 列を Helium / 4 Hydrogen / 3.6 に変えた（指示書 gemini-helium §5）。列・ボタンの期待は COLS・BTN・NAMES の 1 か所
+// 検証シナリオ: 診察の要約の比較を 3 列に（指示書 three-way-compare・2026-11-15）。実ブラウザ・API は本物
+//   mode=all  … ボタンは「⚖ Helium/4/3.6 比較」、3 列とも生成・金額の表示、比較だけでは extract-rx 0 回・records 0 件、
+//               2 列目（Hydrogen）を採用 → 要約欄がその列の本文・extract-rx 1 回・records の保存 1 回（モック）、
 //               広い幅で横並び・狭い幅で縦積み
-//   mode=fail … dev を GEMINI_TEST_FAIL_MODELS=gemini-3.8-flash で起動しておく → 3.8 の列だけ「⚠ 失敗」、ほかの 2 列は出て採用できる
+//   mode=fail … dev を GEMINI_TEST_FAIL_MODELS=gemini-helium で起動しておく → Helium の列だけ「⚠ 失敗」、ほかの 2 列は出て採用できる
 // 実行: node scripts/verify-scenario-exam-compare.cjs <BASE_URL> [all|fail]
 //   Supabase は全モック（records は作らない）。サーバー側の利用ログ（context=exam-compare / extract-rx）は本番 DB に残るので、検証のあとで消す
 let pw;
@@ -12,7 +13,9 @@ const BASE = process.argv[2] || "http://localhost:3100";
 const MODE = process.argv[3] || "all";
 function assert(cond, msg) { if (!cond) throw new Error("ASSERT FAILED: " + msg); console.log("  ✓ " + msg); }
 const TEXT = "患者: 2週間前から首のあたりが痒くて、赤くなってきました。市販の薬を塗っていますが良くなりません。\n医師: 湿疹ですね。ステロイドの塗り薬を出しますので、1日2回、2週間塗ってください。保湿もしっかりしてください。";
-const COLS = ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-4-hydrogen"];
+const COLS = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.6-flash"];
+const NAMES = ["Gemini Helium", "Gemini 4 Hydrogen", "Gemini 3.6 Flash"];
+const BTN = "⚖ Helium/4/3.6 比較";
 
 (async () => {
   const browser = await pw.chromium.launch({ headless: true });
@@ -39,16 +42,16 @@ const COLS = ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-4-hydrogen"];
   await page.waitForTimeout(1500);
   await page.locator("textarea:visible").first().fill(TEXT);
   const btn = page.locator("button:visible", { hasText: "⚖" }).first();
-  assert((await btn.innerText()).trim() === "⚖ 3.6/3.8/4 比較", `ボタンは「⚖ 3.6/3.8/4 比較」（${(await btn.innerText()).trim()}）`);
+  assert((await btn.innerText()).trim() === BTN, `ボタンは「${BTN}」（${(await btn.innerText()).trim()}）`);
   assert(counts.summarize.length === 0, "押す前は何も走らない（自動では走らない）");
   await btn.click();
   await page.waitForFunction(() => /比較完了/.test(document.body.innerText) && !/比較（実行中）/.test(document.body.innerText), null, { timeout: 180000 });
   await page.waitForTimeout(800);
   const cols = await page.locator("[data-ab-col]").evaluateAll((els) => els.map((e) => ({ id: e.getAttribute("data-ab-col"), text: e.innerText, rect: e.getBoundingClientRect().toJSON() })));
   assert(cols.map((c) => c.id).join(",") === COLS.join(","), `列は ${COLS.join(" / ")}（${cols.map((c) => c.id).join(",")}）`);
-  assert(cols[0].text.includes("Gemini 3.6 Flash") && cols[1].text.includes("Gemini 3.8 Flash") && cols[2].text.includes("Gemini 4 Hydrogen"), "列の名前は Gemini 3.6 Flash / Gemini 3.8 Flash / Gemini 4 Hydrogen");
+  assert(NAMES.every((n, i) => cols[i].text.includes(n)), `列の名前は ${NAMES.join(" / ")}`);
   assert(counts.summarize.slice().sort().join(",") === COLS.map((c) => "exact:" + c).sort().join(","), `送ったのは 3 列ぶん（${counts.summarize.join(",")}）`);
-  const failCol = MODE === "fail" ? "gemini-3.8-flash" : null;
+  const failCol = MODE === "fail" ? "gemini-helium" : null;
   for (const c of cols) {
     if (c.id === failCol) { assert(/⚠ 失敗/.test(c.text), `${c.id}: 「⚠ 失敗」が出る`); continue; }
     assert(/完了 [\d.]+秒/.test(c.text) && /初回 [\d.]+秒/.test(c.text), `${c.id}: 初回・完了の秒数`);
@@ -62,8 +65,8 @@ const COLS = ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-4-hydrogen"];
   // 並び（広い幅）
   const okCols = cols;
   assert(Math.abs(okCols[0].rect.y - okCols[2].rect.y) < 2 && okCols[0].rect.x < okCols[1].rect.x && okCols[1].rect.x < okCols[2].rect.x, `広い幅（1920px・比較の欄 約880px）では横に 3 列（x=${okCols.map((c) => Math.round(c.rect.x)).join(",")}）`);
-  // 採用（2 列目＝3.8。fail のときは 3 列目＝Hydrogen）
-  const pick = MODE === "fail" ? 2 : 1;
+  // 採用（2 列目＝Hydrogen。fail のときも Hydrogen の列）
+  const pick = 1;
   const want = await page.locator("[data-ab-col]").nth(pick).locator("div").filter({ hasText: /\S/ }).evaluateAll((els) => { const box = els.find((e) => e.style.whiteSpace === "pre-wrap"); return box ? box.innerText : ""; });
   await page.locator("[data-ab-col]").nth(pick).locator("button", { hasText: "この結果を採用" }).click();
   await page.waitForFunction(() => /要約完了/.test(document.body.innerText), null, { timeout: 30000 });

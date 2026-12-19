@@ -4515,7 +4515,7 @@ const sum=async(tx)=>{
 };
 // ---- 比較（診察のみ・明示ボタンからのみ実行）----
 // 同じ書き起こし・同じプロンプトで複数のモデルを並列に走らせ、初回応答/完了時間と本文を並べて出す。
-// 並べるモデルは gemini-models.js の EXAM_COMPARE_MODELS（2026-11-15 three-way-compare: 3.6 / 3.8 / 4 Hydrogen）。表示名は model-labels.js。
+// 並べるモデルは gemini-models.js の EXAM_COMPARE_MODELS（2026-11-15 three-way-compare・2026-12-19 から Helium / 4 Hydrogen / 3.6）。表示名は model-labels.js。
 // 各列はそのモデルだけで作る（exact:）。採用するまで履歴には保存しない。処方の抽出（extract-rx）も採用した 1 列だけ。
 const AB_SUM_MODELS=EXAM_COMPARE_MODELS.map(id=>({key:EXACT_PREFIX+id,id,label:modelLabel(id),short:modelShortLabel(id)}));
 const AB_SUM_TITLE=AB_SUM_MODELS.map(m=>m.short).join("/");
